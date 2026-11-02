@@ -1,0 +1,185 @@
+# Operator runbooks
+
+These are installation/rehearsal instructions, not a deployment record. No target
+host, public endpoint, production credentials or source migration has been changed.
+
+## Installation and bootstrap
+
+1. Inspect the actual Linux host, patched Git/OpenSSH versions, CPU/memory limits,
+   native SSH account policy and persistent filesystem. Keep SQLite on a local filesystem, never NFS. Build the release binary
+   with the pinned toolchain and `cargo build --locked --release`.
+2. Allocate a dedicated bounded volume or a verified project quota for the complete
+   Git data area. Include SQLite/WAL, repositories, quarantine, staging, uploads,
+   exports and maintenance headroom. A bind mount alone does not set a disk quota.
+   Confirm free bytes/inodes and test real exhaustion on disposable storage first.
+3. Establish distinct unprivileged `gitctl`, `git`, and `gitlookup` identities and
+   separate `gitdata` and `gitlookup` groups. The daemon belongs to both groups;
+   `git` belongs to `gitdata`; `gitlookup` must not belong to `gitdata`. Substitute
+   the actual numeric IDs in the configuration. Keep the Git account free of
+   general local logins. Verify distribution-specific account-lock behavior with
+   real public-key authentication; do not enable password login as a workaround.
+4. Install a root-owned, non-group-writable binary at `/usr/local/bin/gitsvc` and
+   a root-owned symlink `/usr/local/libexec/gitsvc-login` pointing to it. Set the
+   Git account's login shell to that restricted entry. The fixed configuration
+   path is `/etc/gitsvc/config.toml`; make it root/daemon-owned and readable by the
+   three service identities, with no group/other write permission. It contains no
+   management secret. No client environment may select another configuration.
+5. Mount the actual persistent volume. Create its daemon-owned data root with
+   mode `0750` and group `gitdata`. Write a newly generated UUID to `.volume-id`
+   on that volume, mode `0640`, daemon-owned with group `gitdata`. Configure the
+   same `volume_id`. Do not put the marker on the underlying empty mountpoint.
+   Set `storage_boundary_confirmed=true` only after verifying the actual boundary.
+6. Install fixed hooks by deliberately running `gitsvc install-hooks` as the
+   intended owner of the new hook directory. Its only entries are symlinks named
+   `pre-receive` and `post-receive` to the installed binary. The Git account must
+   not own or write the hook directory or its ancestors. Do not copy source hooks.
+7. As `gitctl`, deliberately run `gitsvc init` to initialize policy and obtain the
+   one-time operator token. Store only that token in a mode-0600 file outside the
+   checkout. The command refuses an existing user store. Treat terminal output as
+   a secret. No bootstrap credentials are shipped or pre-created by this repo.
+8. Install the dedicated [daemon](../packaging/systemd/gitsvc.service) and
+   [SSH](../packaging/systemd/gitsvc-ssh.service) units after adapting them to the
+   host. The templates propose 512 MiB daemon and 1536 MiB SSH-worker cgroup limits;
+   these are sizing hypotheses, not a passed largest-repository rehearsal. Both
+   units kill their complete cgroups when stopped. Keep operator SSH separate.
+9. Provision persistent root-only SSH host keys in `ssh-host-keys/` without
+   exposing them to Git workers or including them in repository exports. Adapt
+   [the dedicated listener](../packaging/sshd_config). Confirm the installed
+   OpenSSH privilege-separation directory (on inspected Ubuntu, `/run/sshd`) is
+   present with appropriate root ownership. Never replace the host listener.
+10. Run the installed `sshd -t -f /etc/gitsvc/sshd_config` and inspect `sshd -T`
+    with the intended connection parameters. Verify `AuthorizedKeysFile none`,
+    the dedicated key-lookup user, no competing ForceCommand, no password/PTY/
+    forwarding/SFTP access and modern key algorithms. Validate account separation:
+    Git cannot read `control/` or write configuration, binaries, hooks or repo
+    parents; lookup cannot access repositories; neither can reach management.
+11. Start only in the separately authorized isolated environment, then rehearse
+    reader/writer/nonmember access, a push, archive/restore, an export/import, a
+    restart and the largest repository within the selected resource envelope.
+    Verify the management endpoint is local only. Public hostname/port and any
+    endpoint/client changes need their own explicit approval.
+
+The daemon holds an exclusive service ownership lock and creates separate sockets:
+management mode `0600`, session/lookup mode `0660` with their respective groups,
+runtime parent mode `0711`. Control storage is `0700`. Repository leaves use the
+Git data group and setgid directories; new Git files retain daemon access through
+shared-repository configuration and worker umask. Host keys persist across upgrades.
+
+## Users, keys and permissions
+
+Use the authenticated API/CLI in [api.md](api.md). New service users have no grant.
+Create personal Ed25519 or RSA ≥3072-bit keys with an explicit human label.
+Never paste `authorized_keys` options, private keys or certificates into key input.
+Replace a repository's local ACL atomically with its current expected version.
+Repository admins cannot create service administrators or change service quotas.
+Writers can force-push and delete refs; protected branches are deliberately absent.
+
+## Emergency revoke
+
+Revoke a key, disable a user, remove a membership or set a deny-only emergency
+override. The response reports the committed policy and outstanding affected
+sessions. Poll the key/session status; do not call it fully enforced until the
+sessions have ended. A client can retain already cloned data and a final ref
+update can race with revocation. Confirm outcomes in audit rather than guessing.
+
+If the daemon cannot start: stop both units and all worker cgroups, use the
+restricted offline commands below, and restart only after resolving the fault.
+
+## Archive, delete and restore
+
+Read the current repository version, then submit the lifecycle action with an
+idempotency key and expected version. Wait for its operation to finish. Archive
+blocks/drains writers while reads remain authorized. Delete drains all access and
+retains the same disk path and route. Restore validates retained storage and
+returns to archived; unarchive is a separate action. No purge endpoint or automatic
+repository deletion exists. Neither archive nor delete releases quota/storage.
+
+## Quota increase or low storage
+
+Inspect `/v1/storage`, repository measurements, filesystem free bytes/inodes and
+current reservations. A service admin may raise a repository quota with an
+expected version, within the actual volume capacity. Keep global headroom intact.
+Larger imports have a separate bundle path; do not turn off the normal push limit
+to move a large source repository. Account for temporary copies and repacking.
+
+If disk/inodes are low, stop admitting expensive work and investigate allocation.
+Exports expire only when their service-owned idle lease ends; uploads/staging are
+retained for diagnosis/retry. Remove temporary data only after proving ownership
+and that no live operation needs it. Never delete repositories, prune Git objects,
+clear audit, or remove an unknown directory to make space. After restoring
+capacity, verify readiness, inspect failed operations and explicitly retry them.
+Real SQL/audit failures deny mutations rather than fabricate success.
+
+## Interrupted import, export or provisioning
+
+Poll the durable operation. A validation failure leaves a bounded error code and
+an audit event, without copying native stderr or credential-bearing paths into the
+response. Validate bundle prerequisites, checksum, full supported ref map, object
+format, blob/object limits, LFS requirements, quota, filesystem health and headroom.
+Imports never overwrite an existing repository. Partially initialized storage is
+inaccessible. Publication after rename/before SQL completion reconciles on restart.
+Unknown directories are reported as quarantined through audit and remain untouched.
+
+Fix the cause, stop the service/listener/workers, then invoke offline retry.
+If an operation cannot be safely completed, inspect its retained bytes; use the
+explicit repair command only for a validated errored repository. Repair preserves
+data and makes it archived; it does not invent missing objects or restore grants.
+
+## Stuck session, crash or audit failure
+
+An absent heartbeat does not prove that a native child stopped. A lost wrapper or
+an interrupted daemon leaves affected repositories behind an admission barrier.
+Stop the Git listener and all its worker processes/cgroup, stop the daemon, then
+run offline reconciliation. This conservative recovery requirement avoids unsafe
+PID-based termination after a restart. Ref outcomes are labeled confirmed,
+reconciled, not observed or unknown as appropriate. Accepted refs are never rolled
+back automatically because a later audit write failed.
+
+After a SQL/disk fault, restore capacity/permissions without replacing the policy
+database, run integrity checks, reconcile, then verify readiness and audit. Do not
+switch to an unaudited emergency Git mode.
+
+## Offline recovery commands
+
+All mutations require the daemon's UID, the exclusive service lock and an explicit
+`--workers-stopped` assertion. That flag is the operator's assertion after stopping
+the SSH listener and workers; the CLI does not claim to prove an empty external
+OpenSSH cgroup itself. Commands refuse concurrent daemon ownership.
+
+```sh
+gitsvc recover --workers-stopped reconcile
+gitsvc recover --workers-stopped revoke key KEY_UUID
+gitsvc recover --workers-stopped revoke token TOKEN_UUID
+gitsvc recover --workers-stopped deny user USER_UUID 'operator reason'
+gitsvc recover --workers-stopped clear-deny DENY_UUID
+gitsvc recover --workers-stopped restore-admin USER_UUID
+gitsvc recover --workers-stopped bootstrap-token
+gitsvc recover --workers-stopped retry OPERATION_UUID
+gitsvc recover --workers-stopped repair REPOSITORY_UUID
+```
+
+Bootstrap-token prints a new secret once; it does not reveal stored tokens or
+silently revoke existing ones. Restore-admin changes only the named existing
+user; an emergency deny still needs its own explicit clear. Recovery actions are
+audited. No command imports old ACLs or deletes a repository.
+
+## Maintenance, upgrade and relocation
+
+Request `maintenance` with `mode=check` for full native fsck, or `mode=repack` for
+a conservative `git repack -d`. These jobs share normal locks, capacity admission
+and the single expensive-job worker. There is no request-path auto-GC, aggressive
+repack or immediate pruning. A successful check validates data; it does not repair
+corruption or replace a backup. Diagnostic logs may be rotated by the host with
+size limits; audit records are retained indefinitely by this version.
+
+For upgrade: stop the dedicated listener, drain/terminate its workers, stop the
+daemon, verify ownership/integrity, replace only the reviewed versioned binary,
+validate config/schema compatibility and restart in that order. Keep host keys,
+data and volume identity persistent. Schema migration is versioned; unknown schema
+versions fail startup instead of being guessed at.
+
+Relocation is explicitly initiated offline maintenance. Stop writers/workers and
+daemon, checkpoint/close SQLite cleanly, copy complete persistent state including
+host keys, verify ownership, hashes, refs and fsck on the destination, adapt the
+confirmed storage boundary/IDs, then switch endpoints only when authorized. Do not
+copy a live SQLite file alone. There is no automatic backup or replication system.

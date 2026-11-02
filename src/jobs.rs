@@ -1,0 +1,766 @@
+use crate::{
+    config::Config,
+    git, id, now,
+    policy::{Core, Shared},
+    store::{self, Caller},
+};
+use anyhow::{Context, Result, bail, ensure};
+use rusqlite::{OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeMap,
+    fs::{self, File},
+    io::{Read, Write},
+    os::unix::fs::{MetadataExt, PermissionsExt},
+    path::Path,
+};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Manifest {
+    pub version: u32,
+    pub repository_id: String,
+    pub name: String,
+    pub object_format: String,
+    pub default_branch: String,
+    pub refs: BTreeMap<String, String>,
+    pub state: String,
+    pub created_at: i64,
+    pub bundle_sha256: String,
+    pub bundle_bytes: u64,
+}
+pub fn hash_file(path: &Path) -> Result<(String, u64)> {
+    use sha2::{Digest, Sha256};
+    let mut digest = Sha256::new();
+    let mut f = File::open(path)?;
+    let mut buf = [0; 65536];
+    let mut bytes = 0;
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        digest.update(&buf[..n]);
+        bytes += n as u64;
+    }
+    Ok((hex::encode(digest.finalize()), bytes))
+}
+pub fn stage(cfg: &Config, bundle: &Path, manifest: &Path) -> Result<Value> {
+    let manifest: Manifest = serde_json::from_slice(&fs::read(manifest)?)?;
+    validate_manifest(cfg, &manifest)?;
+    let (hash, bytes) = hash_file(bundle)?;
+    ensure!(
+        hash == manifest.bundle_sha256 && bytes == manifest.bundle_bytes,
+        "bundle checksum mismatch"
+    );
+    git::capacity(cfg, 0, bytes.saturating_mul(2))?;
+    let upload = id();
+    let dir = cfg.data_root.join("uploads").join(&upload);
+    fs::create_dir(&dir)?;
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
+    let mut src = File::open(bundle)?;
+    let mut out = crate::config::nofollow(&dir.join("bundle"), true)?;
+    std::io::copy(&mut src, &mut out)?;
+    out.sync_all()?;
+    File::open(&dir)?.sync_all()?;
+    Ok(json!({"upload_id":upload,"manifest":manifest}))
+}
+pub fn register(core: &mut Core, body: &Value) -> Result<Value> {
+    let upload = body["upload_id"].as_str().context("invalid_input")?;
+    ensure!(crate::valid_id(upload), "invalid_input");
+    let manifest: Manifest = serde_json::from_value(body["manifest"].clone())
+        .map_err(|_| anyhow::anyhow!("invalid_input"))?;
+    validate_manifest(&core.cfg, &manifest).map_err(|_| anyhow::anyhow!("invalid_input"))?;
+    let file = core
+        .cfg
+        .data_root
+        .join("uploads")
+        .join(upload)
+        .join("bundle");
+    let meta = fs::symlink_metadata(&file)?;
+    ensure!(
+        meta.is_file()
+            && !meta.file_type().is_symlink()
+            && meta.nlink() == 1
+            && meta.len() == manifest.bundle_bytes,
+        "invalid_input"
+    );
+    // Full checksum and bundle validation run in the bounded import job.
+    core.db.execute(
+        "INSERT INTO uploads(id,manifest,bytes,created_at) VALUES(?,?,?,?)",
+        params![
+            upload,
+            json!(manifest).to_string(),
+            manifest.bundle_bytes as i64,
+            now()
+        ],
+    )?;
+    Ok(json!({"upload_id":upload,"bytes":manifest.bundle_bytes}))
+}
+fn validate_manifest(cfg: &Config, m: &Manifest) -> Result<()> {
+    ensure!(
+        m.version == 1
+            && crate::valid_id(&m.repository_id)
+            && ["sha1", "sha256"].contains(&m.object_format.as_str())
+            && m.refs.len() <= cfg.max_refs,
+        "invalid manifest"
+    );
+    crate::label(&m.name)?;
+    git::valid_branch(cfg, &m.default_branch)?;
+    ensure!(
+        m.bundle_sha256.len() == 64 && m.bundle_sha256.bytes().all(|b| b.is_ascii_hexdigit()),
+        "invalid checksum"
+    );
+    for (name, oid) in &m.refs {
+        let width = if m.object_format == "sha256" { 64 } else { 40 };
+        ensure!(
+            git::valid_ref(name)
+                && oid.len() == width
+                && oid.bytes().all(|b| b.is_ascii_hexdigit()),
+            "unsupported manifest ref"
+        );
+    }
+    Ok(())
+}
+pub fn request_import(
+    core: &mut Core,
+    caller: &Caller,
+    body: &Value,
+    request: &str,
+) -> Result<Value> {
+    ensure!(caller.admin, "forbidden");
+    let upload = body["upload_id"].as_str().context("invalid_input")?;
+    let (manifest, consumed): (String, Option<String>) = core
+        .db
+        .query_row(
+            "SELECT manifest,consumed_by FROM uploads WHERE id=?",
+            [upload],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+        .context("not_found")?;
+    ensure!(consumed.is_none(), "conflict");
+    let m: Manifest = serde_json::from_str(&manifest)?;
+    let quota = body
+        .get("quota_bytes")
+        .and_then(Value::as_u64)
+        .unwrap_or(core.cfg.default_repository_bytes);
+    ensure!(quota > 0 && quota <= i64::MAX as u64, "invalid_input");
+    git::capacity(
+        &core.cfg,
+        core.reserved(),
+        m.bundle_bytes.saturating_mul(4).saturating_add(1 << 20),
+    )?;
+    let repo = id();
+    let op = id();
+    core.db.execute("INSERT INTO repositories(id,name,state,default_branch,object_format,quota_bytes,created_at) VALUES(?,?,'provisioning',?,?,?,?)",params![repo,m.name,m.default_branch,m.object_format,quota as i64,now()])?;
+    core.db.execute(
+        "INSERT INTO memberships VALUES(?,?,'admin')",
+        params![repo, caller.user_id],
+    )?;
+    crate::api::operation_insert(core, &op, "import", &repo, "pending")?;
+    core.db.execute(
+        "UPDATE operations SET artifact=? WHERE id=?",
+        params![upload, op],
+    )?;
+    core.db.execute(
+        "UPDATE uploads SET consumed_by=? WHERE id=?",
+        params![op, upload],
+    )?;
+    store::audit(
+        &core.db,
+        &caller.user_id,
+        "import.create",
+        &repo,
+        "intent",
+        request,
+        json!({"operation_id":op,"upload_id":upload}),
+    )?;
+    Ok(json!({"operation_id":op,"repository_id":repo,"state":"provisioning"}))
+}
+pub fn recover(shared: &Shared) -> Result<()> {
+    let mut core = shared.lock().unwrap();
+    // Do not guess what an orphaned SSH worker has done. Keep those repositories
+    // blocked until an operator stops the listener/workers and runs offline reconcile.
+    let old = {
+        let mut s = core
+            .db
+            .prepare("SELECT DISTINCT repository_id FROM sessions WHERE ended_at IS NULL")?;
+        s.query_map([], |r| r.get::<_, String>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?
+    };
+    let tx = core.db.transaction()?;
+    for repo in old {
+        tx.execute("UPDATE repositories SET barrier='all' WHERE id=?", [&repo])?;
+        store::bump(&tx)?;
+        store::audit(
+            &tx,
+            "service",
+            "session.recovery_required",
+            &repo,
+            "unknown",
+            &id(),
+            json!({}),
+        )?;
+    }
+    tx.execute(
+        "UPDATE operations SET status='pending' WHERE status='running'",
+        [],
+    )?;
+    tx.commit()?;
+    let stable = {
+        let mut stmt = core
+            .db
+            .prepare("SELECT id FROM repositories WHERE state IN('active','archived','deleted')")?;
+        stmt.query_map([], |r| r.get::<_, String>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?
+    };
+    for repo_id in stable {
+        let repo = store::repository(&core.db, &repo_id)?.context("repository missing")?;
+        if git::verify_identity(&core.cfg, &repo).is_err() {
+            let tx = core.db.transaction()?;
+            tx.execute(
+                "UPDATE repositories SET state='error',barrier='all',version=version+1 WHERE id=?",
+                [&repo_id],
+            )?;
+            store::bump(&tx)?;
+            store::audit(
+                &tx,
+                "service",
+                "storage.identity_failure",
+                &repo_id,
+                "blocked",
+                &id(),
+                json!({}),
+            )?;
+            tx.commit()?;
+        }
+    }
+    for shard in fs::read_dir(core.cfg.data_root.join("repos"))? {
+        let shard = shard?;
+        let meta = fs::symlink_metadata(shard.path())?;
+        if !meta.is_dir() || meta.file_type().is_symlink() {
+            store::audit(
+                &core.db,
+                "service",
+                "storage.unmanaged",
+                "service",
+                "quarantined",
+                &id(),
+                json!({"code":"unexpected_shard_entry"}),
+            )?;
+            continue;
+        }
+        for entry in fs::read_dir(shard.path())? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let name = name.to_str().unwrap_or("");
+            let repo_id = name.strip_suffix(".git").unwrap_or("");
+            let known = crate::valid_id(repo_id)
+                && store::repository(&core.db, repo_id)?.is_some()
+                && core.cfg.repo(repo_id)? == entry.path();
+            if !known {
+                store::audit(
+                    &core.db,
+                    "service",
+                    "storage.unmanaged",
+                    "service",
+                    "quarantined",
+                    &id(),
+                    json!({"code":"unmanaged_repository_entry"}),
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+pub fn tick(shared: &Shared) -> Result<()> {
+    let selected = {
+        let mut core = shared.lock().unwrap();
+        core.reap()?;
+        if core.shutting_down {
+            return Ok(());
+        }
+        core.cfg.verify_volume()?;
+        let pending = {
+            let mut stmt=core.db.prepare("SELECT id,kind,repository_id,artifact FROM operations WHERE status='pending' ORDER BY created_at,id LIMIT 100")?;
+            stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                ))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?
+        };
+        let mut selected = None;
+        for (op, kind, repo, artifact) in pending {
+            let affected = core
+                .sessions
+                .values()
+                .any(|s| s.repo == repo && (kind != "archive" || s.write));
+            if affected {
+                continue;
+            }
+            let unresolved: bool = core.db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM sessions WHERE repository_id=? AND ended_at IS NULL AND (?!='archive' OR operation='write'))",
+                params![repo,kind],
+                |r| r.get(0),
+            )?;
+            if unresolved {
+                continue;
+            }
+            let lock = match git::lock(&core.cfg, &repo, kind != "archive") {
+                Ok(l) => l,
+                Err(_) => continue,
+            };
+            let repository = store::repository(&core.db, &repo)?.context("repository missing")?;
+            let budget = match kind.as_str() {
+                "export" | "maintenance-repack" => repository.measured_bytes.saturating_mul(3),
+                "import" => {
+                    let bytes: i64 = core.db.query_row(
+                        "SELECT bytes FROM uploads WHERE consumed_by=?",
+                        [&op],
+                        |r| r.get(0),
+                    )?;
+                    (bytes as u64).saturating_mul(4)
+                }
+                "provision" => 1 << 20,
+                _ => 0,
+            };
+            if git::capacity(&core.cfg, core.reserved(), budget).is_err() {
+                let changed=core.db.execute("UPDATE operations SET phase='waiting_for_storage',updated_at=? WHERE id=? AND phase!='waiting_for_storage'",params![now(),op])?;
+                if changed == 1 {
+                    store::audit(
+                        &core.db,
+                        "service",
+                        "storage.block",
+                        &repo,
+                        "deferred",
+                        &op,
+                        json!({"operation_kind":kind}),
+                    )?;
+                }
+                continue;
+            }
+            core.db.execute(
+                "UPDATE operations SET status='running',phase='executing',updated_at=?,reserved_bytes=? WHERE id=?",
+                params![now(), i64::try_from(budget)?, op],
+            )?;
+            core.job_reservation = budget;
+            let mut cfg = core.cfg.clone();
+            cfg.job_deadline = Some(
+                std::time::Instant::now()
+                    + std::time::Duration::from_secs(cfg.receive_timeout_seconds),
+            );
+            selected = Some((cfg, op, kind, repository, artifact, lock));
+            break;
+        }
+        selected
+    };
+    if let Some((cfg, op, kind, repo, artifact, _lock)) = selected {
+        let outcome = execute(&cfg, &op, &kind, &repo, artifact.as_deref(), shared);
+        let mut core = shared.lock().unwrap();
+        let tx = core.db.transaction()?;
+        match outcome {
+            Ok(artifact) => {
+                let state = match kind.as_str() {
+                    "provision" | "import" | "unarchive" => "active",
+                    "archive" | "restore" => "archived",
+                    "delete" => "deleted",
+                    _ => &repo.state,
+                };
+                if !matches!(
+                    kind.as_str(),
+                    "export" | "maintenance-check" | "maintenance-repack"
+                ) {
+                    tx.execute(
+                        "UPDATE repositories SET state=?,barrier=NULL,version=version+1 WHERE id=?",
+                        params![state, repo.id],
+                    )?;
+                }
+                if kind == "set-head" {
+                    tx.execute(
+                        "UPDATE repositories SET default_branch=? WHERE id=?",
+                        params![artifact, repo.id],
+                    )?;
+                }
+                if !matches!(
+                    kind.as_str(),
+                    "export" | "maintenance-check" | "maintenance-repack"
+                ) {
+                    store::bump(&tx)?;
+                }
+                tx.execute("UPDATE operations SET status='completed',phase='completed',reserved_bytes=0,artifact=?,updated_at=? WHERE id=?",params![artifact,now(),op])?;
+                store::audit(
+                    &tx,
+                    "service",
+                    &format!("operation.{kind}"),
+                    &repo.id,
+                    "completed",
+                    &op,
+                    json!({}),
+                )?;
+            }
+            Err(error) => {
+                let code = error_code(&error);
+                tx.execute("UPDATE operations SET status='failed',phase='validation_failed',reserved_bytes=0,error=?,updated_at=? WHERE id=?",params![code,now(),op])?;
+                if !matches!(
+                    kind.as_str(),
+                    "export" | "maintenance-check" | "maintenance-repack"
+                ) && code != "default_branch_missing"
+                {
+                    tx.execute("UPDATE repositories SET state='error',barrier='all',version=version+1 WHERE id=?",[&repo.id])?;
+                } else if code == "default_branch_missing" {
+                    tx.execute(
+                        "UPDATE repositories SET barrier=NULL,version=version+1 WHERE id=?",
+                        [&repo.id],
+                    )?;
+                }
+                if !matches!(
+                    kind.as_str(),
+                    "export" | "maintenance-check" | "maintenance-repack"
+                ) {
+                    store::bump(&tx)?;
+                }
+                store::audit(
+                    &tx,
+                    "service",
+                    &format!("operation.{kind}"),
+                    &repo.id,
+                    "failed",
+                    &op,
+                    json!({"code":code}),
+                )?;
+                eprintln!("gitsvc: operation {op} failed: {code}");
+            }
+        }
+        tx.commit()?;
+        core.job_reservation = 0;
+        if cfg.repo(&repo.id)?.exists() {
+            core.measure(&repo.id)?;
+        }
+    }
+    cleanup(shared)?;
+    Ok(())
+}
+fn execute(
+    cfg: &Config,
+    op: &str,
+    kind: &str,
+    repo: &store::Repository,
+    artifact: Option<&str>,
+    shared: &Shared,
+) -> Result<Option<String>> {
+    match kind {
+        "provision" | "import" => {
+            let path = cfg.repo(&repo.id)?;
+            if path.exists() {
+                git::verify_identity(cfg, repo)?;
+                git::run(cfg, &path, &["fsck", "--full", "--strict"])?;
+                return Ok(None);
+            }
+            let stage = git::initialize(cfg, repo, op)?;
+            if kind == "import" {
+                let upload = artifact.context("missing upload")?;
+                ensure!(crate::valid_id(upload), "invalid upload");
+                let m: Manifest = {
+                    let core = shared.lock().unwrap();
+                    let text: String = core.db.query_row(
+                        "SELECT manifest FROM uploads WHERE id=?",
+                        [upload],
+                        |r| r.get(0),
+                    )?;
+                    serde_json::from_str(&text)?
+                };
+                let bundle = cfg.data_root.join("uploads").join(upload).join("bundle");
+                ensure!(
+                    hash_file(&bundle)? == (m.bundle_sha256.clone(), m.bundle_bytes),
+                    "checksum mismatch"
+                );
+                git::capacity(
+                    cfg,
+                    {
+                        let c = shared.lock().unwrap();
+                        c.reserved().saturating_sub(c.job_reservation)
+                    },
+                    m.bundle_bytes.saturating_mul(4),
+                )?;
+                if !m.refs.is_empty() {
+                    let mut cmd = git::command(cfg);
+                    cmd.arg("--git-dir")
+                        .arg(&stage)
+                        .args(["bundle", "verify"])
+                        .arg(&bundle);
+                    git::capture(cmd, None, 60, 65536)?;
+                    let mut cmd = git::command(cfg);
+                    cmd.args(["bundle", "list-heads"]).arg(&bundle);
+                    let advertised = git::capture(cmd, None, 30, 2 << 20)?;
+                    let mut observed = BTreeMap::new();
+                    for line in std::str::from_utf8(&advertised)?.lines() {
+                        let (oid, name) = line.split_once(' ').context("invalid bundle refs")?;
+                        ensure!(
+                            name.starts_with("refs/heads/") || name.starts_with("refs/tags/"),
+                            "unsupported bundle refs"
+                        );
+                        observed.insert(name.to_string(), oid.to_string());
+                    }
+                    ensure!(observed == m.refs, "bundle ref manifest mismatch");
+                    let mut cmd = git::command(cfg);
+                    cmd.args(["-c", "protocol.file.allow=always"])
+                        .arg("--git-dir")
+                        .arg(&stage)
+                        .args([
+                            "fetch",
+                            "--no-tags",
+                            "--no-write-fetch-head",
+                            "--no-recurse-submodules",
+                            "--stdin",
+                        ])
+                        .arg(&bundle);
+                    let refspecs = m
+                        .refs
+                        .keys()
+                        .map(|name| format!("{name}:{name}\n"))
+                        .collect::<String>();
+                    git::capture(
+                        cmd,
+                        Some(refspecs.as_bytes()),
+                        cfg.receive_timeout_seconds,
+                        65536,
+                    )?;
+                } else {
+                    ensure!(
+                        m.bundle_bytes == 0,
+                        "empty repository must have an empty bundle artifact"
+                    );
+                }
+                git::run(cfg, &stage, &["fsck", "--full", "--strict"])?;
+                ensure!(git::refs(cfg, &stage)? == m.refs, "import ref mismatch");
+                git::require_no_lfs(cfg, &stage)?;
+            }
+            ensure!(
+                git::allocated(&stage)? <= repo.quota_bytes,
+                "repository quota exceeded"
+            );
+            git::publish(cfg, repo, &stage)?;
+            Ok(None)
+        }
+        "archive" | "delete" | "restore" | "unarchive" => {
+            git::verify_identity(cfg, repo)?;
+            if kind == "unarchive" {
+                git::capacity(
+                    cfg,
+                    {
+                        let c = shared.lock().unwrap();
+                        c.reserved().saturating_sub(c.job_reservation)
+                    },
+                    0,
+                )?;
+                ensure!(
+                    git::allocated(&cfg.repo(&repo.id)?)? <= repo.quota_bytes,
+                    "quota exceeded"
+                );
+            }
+            Ok(None)
+        }
+        "set-head" => {
+            let branch = artifact.context("missing default branch")?;
+            git::valid_branch(cfg, branch)?;
+            let path = git::verify_identity(cfg, repo)?;
+            let refs = git::refs(cfg, &path)?;
+            ensure!(
+                refs.is_empty() || refs.contains_key(&format!("refs/heads/{branch}")),
+                "default_branch_missing"
+            );
+            git::run(
+                cfg,
+                &path,
+                &["symbolic-ref", "HEAD", &format!("refs/heads/{branch}")],
+            )?;
+            File::open(path.join("HEAD"))?.sync_all()?;
+            File::open(&path)?.sync_all()?;
+            Ok(Some(branch.to_owned()))
+        }
+        "maintenance-check" | "maintenance-repack" => {
+            let path = git::verify_identity(cfg, repo)?;
+            git::capacity(
+                cfg,
+                {
+                    let c = shared.lock().unwrap();
+                    c.reserved().saturating_sub(c.job_reservation)
+                },
+                repo.measured_bytes.saturating_mul(3),
+            )?;
+            if kind == "maintenance-check" {
+                git::run(cfg, &path, &["fsck", "--full", "--strict"])?;
+            } else {
+                git::run(cfg, &path, &["repack", "-d"])?;
+            }
+            Ok(None)
+        }
+        "export" => {
+            let source = git::verify_identity(cfg, repo)?;
+            git::capacity(
+                cfg,
+                {
+                    let c = shared.lock().unwrap();
+                    c.reserved().saturating_sub(c.job_reservation)
+                },
+                git::allocated(&source)?.saturating_mul(3),
+            )?;
+            let dest = cfg.data_root.join("exports").join(op);
+            if dest.exists() {
+                ensure!(
+                    fs::read_to_string(dest.join("gitsvc-operation"))? == op,
+                    "unrecognized export"
+                );
+                fs::remove_dir_all(&dest)?;
+            }
+            fs::create_dir(&dest)?;
+            fs::write(dest.join("gitsvc-operation"), op)?;
+            let refs = git::refs(cfg, &source)?;
+            let bundle = dest.join("bundle");
+            if refs.is_empty() {
+                File::create(&bundle)?.sync_all()?;
+            } else {
+                let mut cmd = git::command(cfg);
+                cmd.arg("--git-dir")
+                    .arg(&source)
+                    .args(["bundle", "create", "--version=3"])
+                    .arg(&bundle);
+                cmd.args(["--branches", "--tags"]);
+                git::capture(cmd, None, cfg.receive_timeout_seconds, 65536)?;
+                let mut cmd = git::command(cfg);
+                cmd.arg("--git-dir")
+                    .arg(&source)
+                    .args(["bundle", "verify"])
+                    .arg(&bundle);
+                git::capture(cmd, None, 60, 65536)?;
+            }
+            let (bundle_sha256, bundle_bytes) = hash_file(&bundle)?;
+            let m = Manifest {
+                version: 1,
+                repository_id: repo.id.clone(),
+                name: repo.name.clone(),
+                object_format: repo.object_format.clone(),
+                default_branch: repo.default_branch.clone(),
+                refs,
+                state: repo.state.clone(),
+                created_at: now(),
+                bundle_sha256,
+                bundle_bytes,
+            };
+            let mut file = File::create(dest.join("manifest.json"))?;
+            file.write_all(&serde_json::to_vec_pretty(&m)?)?;
+            file.sync_all()?;
+            File::open(&bundle)?.sync_all()?;
+            File::open(&dest)?.sync_all()?;
+            Ok(Some(op.to_string()))
+        }
+        _ => bail!("unsupported operation"),
+    }
+}
+fn error_code(error: &anyhow::Error) -> &'static str {
+    for cause in error.chain() {
+        if let Some(io) = cause.downcast_ref::<std::io::Error>() {
+            match io.raw_os_error() {
+                Some(libc::ENOSPC) | Some(libc::EDQUOT) => return "storage_exhausted",
+                _ => {}
+            }
+        }
+    }
+    match error.to_string().as_str() {
+        "default_branch_missing" => "default_branch_missing",
+        "checksum mismatch" | "bundle checksum mismatch" => "checksum_mismatch",
+        "bundle ref manifest mismatch" | "import ref mismatch" => "ref_manifest_mismatch",
+        "unsupported bundle refs" => "unsupported_ref_namespace",
+        "repository quota exceeded" | "quota exceeded" => "quota_exceeded",
+        "import blob exceeds limit" | "blob exceeds configured limit" => "blob_limit",
+        "import object limit" | "too many objects" => "object_limit",
+        "LFS pointer requires an explicit external-data decision" => "lfs_requires_decision",
+        "storage safety threshold" => "storage_safety",
+        "Git analysis limit exceeded" => "resource_limit",
+        "native Git validation failed" => "git_validation_failed",
+        _ => "validation_failed",
+    }
+}
+pub fn download(core: &Core, caller: &Caller, op: &str, offset: u64) -> Result<Value> {
+    ensure!(crate::valid_id(op), "not_found");
+    let repo:String=core.db.query_row("SELECT repository_id FROM operations WHERE id=? AND kind='export' AND status='completed' AND artifact IS NOT NULL",[op],|r|r.get(0)).optional()?.context("not_found")?;
+    let r = core.caller_access(caller, &repo, true)?;
+    ensure!(
+        matches!(r.state.as_str(), "active" | "archived"),
+        "not_found"
+    );
+    let path = core.cfg.data_root.join("exports").join(op);
+    let m: Manifest = serde_json::from_slice(&fs::read(path.join("manifest.json"))?)?;
+    ensure!(offset <= m.bundle_bytes, "invalid_input");
+    use std::io::{Seek, SeekFrom};
+    let mut file = File::open(path.join("bundle"))?;
+    file.seek(SeekFrom::Start(offset))?;
+    let mut bytes = Vec::new();
+    file.take(512 << 10).read_to_end(&mut bytes)?;
+    core.db.execute(
+        "UPDATE operations SET updated_at=? WHERE id=?",
+        params![now(), op],
+    )?;
+    store::audit(
+        &core.db,
+        &caller.user_id,
+        "export.download",
+        &repo,
+        "chunk",
+        op,
+        json!({"offset":offset,"bytes":bytes.len()}),
+    )?;
+    use base64::Engine;
+    Ok(
+        json!({"manifest":m,"offset":offset,"next_offset":offset+bytes.len() as u64,"eof":offset+bytes.len() as u64==m.bundle_bytes,"data":base64::engine::general_purpose::STANDARD.encode(&bytes)}),
+    )
+}
+fn cleanup(shared: &Shared) -> Result<()> {
+    let mut core = shared.lock().unwrap();
+    core.db.execute("DELETE FROM idempotency_records WHERE created_at<? AND (json_extract(response,'$.operation_id') IS NULL OR EXISTS(SELECT 1 FROM operations WHERE id=json_extract(response,'$.operation_id') AND status IN('completed','failed')))",[now()-7*86400])?;
+    let expired = {
+        let mut s=core.db.prepare("SELECT id FROM operations WHERE kind='export' AND status='completed' AND artifact IS NOT NULL AND updated_at<?")?;
+        s.query_map([now() - core.cfg.export_expiry_seconds], |r| {
+            r.get::<_, String>(0)
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?
+    };
+    for op in expired {
+        store::audit(
+            &core.db,
+            "service",
+            "export.expire",
+            &op,
+            "intent",
+            &op,
+            json!({}),
+        )?;
+        let dir = core.cfg.data_root.join("exports").join(&op);
+        if dir.exists() {
+            ensure!(
+                fs::read_to_string(dir.join("gitsvc-operation"))? == op,
+                "unrecognized export"
+            );
+            fs::remove_dir_all(dir)?;
+        }
+        let tx = core.db.transaction()?;
+        tx.execute("UPDATE operations SET artifact=NULL WHERE id=?", [&op])?;
+        store::audit(
+            &tx,
+            "service",
+            "export.expire",
+            &op,
+            "completed",
+            &op,
+            json!({}),
+        )?;
+        tx.commit()?;
+    }
+    Ok(())
+}

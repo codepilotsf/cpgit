@@ -1,0 +1,33 @@
+# Deployment template. These example account IDs and paths must be verified on
+# the intended host. This file deliberately cannot start a production service yet.
+data_root = "/var/lib/gitsvc"
+runtime_root = "/run/gitsvc"
+git = "/usr/bin/git"
+executable = "/usr/local/bin/gitsvc"
+hooks = "/usr/local/libexec/gitsvc/hooks"
+daemon_uid = 2000
+git_uid = 2001
+lookup_uid = 2002
+git_gid = 2001
+lookup_gid = 2002
+public_ssh_host = "git.example.com"
+public_ssh_port = 2222
+development = false
+storage_boundary_confirmed = false
+# Set this to an operator-generated UUID written to DATA_ROOT/.volume-id on the
+# actual persistent volume, with daemon ownership and Git-group read permission.
+# Never place that marker in an underlying empty mountpoint.
+# volume_id = "00000000-0000-4000-8000-000000000000"
+
+default_repository_bytes = 5368709120
+max_blob_bytes = 104857600
+max_receive_pack_bytes = 536870912
+max_receives = 1
+max_uploads = 4
+minimum_free_bytes = 5368709120
+minimum_free_percent = 15
+minimum_free_inodes = 1024
+receive_timeout_seconds = 900
+max_refs = 10000
+max_objects = 200000
+export_expiry_seconds = 86400

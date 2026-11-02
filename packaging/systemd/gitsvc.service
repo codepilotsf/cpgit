@@ -1,0 +1,35 @@
+[Unit]
+Description=Standalone Git policy and management service
+After=local-fs.target
+RequiresMountsFor=/var/lib/gitsvc
+
+[Service]
+Type=simple
+User=gitctl
+Group=gitctl
+SupplementaryGroups=gitdata gitlookup
+ExecStart=/usr/local/bin/gitsvc serve
+Restart=on-failure
+RestartSec=3
+RuntimeDirectory=gitsvc
+RuntimeDirectoryMode=0711
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/gitsvc /run/gitsvc
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+LimitNOFILE=4096
+TasksMax=256
+MemoryMax=512M
+CPUQuota=100%
+KillMode=control-group
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

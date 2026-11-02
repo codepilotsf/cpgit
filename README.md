@@ -1,0 +1,77 @@
+# cpgit
+
+A standalone Rust service for private Git repositories. OpenSSH authenticates
+personal keys; a restricted Rust dispatcher authorizes each operation against the
+service's own SQLite policy, then executes native Git. Rails is not involved.
+
+The service provides local management, reader/writer/repository-admin roles,
+separate service administration, archive/soft-delete/restore, an audit log, storage
+admission checks, and portable Git bundles. There is no permanent purge, backup
+service, deploy-key system, web UI, CI runner, branch protection, or LFS service.
+
+## Build and verify
+
+Linux, Git, OpenSSH client/server, a C compiler, Python 3, and the pinned Rust
+toolchain are required. SQLite 3.54.1 is bundled by the locked dependency tree.
+
+```sh
+mise install
+mise exec -- cargo build --locked --release
+mise exec -- bash scripts/check
+mise exec -- cargo audit
+```
+
+`scripts/check` uses only disposable keys, repositories and tokens. It starts an
+unprivileged SSH listener on loopback, then uses a private user/mount namespace for
+real byte/inode exhaustion tests. It never changes the host's SSH configuration,
+accounts, production repositories, or mounts. The rootless SSH fixture uses the
+host account's existing shell and a fixed launcher; the production account must
+use the supplied restricted-login entry point. See [verification](docs/verification.md)
+for what is and is not covered.
+
+## Management
+
+Copy [the configuration template](config/gitsvc.example.toml), replace its example
+values after inspecting the intended host, and follow [installation](docs/operations.md).
+The template intentionally refuses production startup until distinct identities,
+a volume marker, and a hard storage boundary have been configured.
+
+The CLI calls the daemon's authenticated Unix-socket API. Use a private token file,
+not a token in a URL or a command-line argument. `init` prints a bootstrap secret
+once, when deliberately invoked by the operator. Do not commit that output.
+
+```sh
+gitsvc --config /etc/gitsvc/config.toml status --token-file /secure/operator-token
+gitsvc api POST /v1/users --token-file /secure/operator-token \
+  --json '{"display_name":"Example developer"}'
+gitsvc api POST /v1/repositories --token-file /secure/operator-token \
+  --idempotency-key example-create-1 --json '{"name":"Example project"}'
+```
+
+Creation and lifecycle calls return operation IDs. Poll `/v1/operations/ID` until
+`completed` or `failed`. Repository/user changes require `--if-match VERSION`;
+repository versions and HTTP ETags are returned by the API. Key input belongs in
+a private JSON body file when convenient; no arbitrary `authorized_keys` options
+are accepted. The complete local contract is in [API and CLI](docs/api.md).
+
+Clone URLs use an immutable repository ID:
+
+```text
+ssh://git@git.example.com:2222/repos/REPOSITORY_UUID.git
+```
+
+Archive preserves reads and blocks writes. Soft delete blocks all Git access while
+retaining storage and the route. Restore returns to archived. Current keys,
+memberships, emergency denies, and quotas continue to apply. These actions cannot
+recover a lost disk or undo a force-push.
+
+## Status
+
+Local implementation and disposable integration coverage are provided here.
+Deployment, production cutover, target-host account separation tests, and the
+largest source-repository rehearsal require a separately authorized environment.
+Hub integration remains a later adapter; no Hub endpoint or model is assumed.
+
+The supplied [build plan](git-service-build-plan.md) is preserved unchanged.
+[Findings](docs/findings.md), [security boundaries](docs/security.md), and
+[operator runbooks](docs/operations.md) describe the implementation and its limits.

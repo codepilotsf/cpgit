@@ -1,0 +1,364 @@
+#!/usr/bin/env python3
+"""Disposable real Git/OpenSSH tests. Never uses production keys or repositories."""
+import base64
+import getpass
+import http.client
+import json
+import os
+from pathlib import Path
+import shlex
+import socket
+import subprocess
+import tempfile
+import time
+import uuid
+
+ROOT = Path(__file__).resolve().parents[1]
+BIN = ROOT / 'target/debug/gitsvc'
+
+
+def run(args, *, env=None, cwd=None, ok=True):
+    p = subprocess.run([str(a) for a in args], env=env, cwd=cwd, capture_output=True, text=True, timeout=30)
+    if ok and p.returncode:
+        raise AssertionError(f'{args}: {p.returncode}\n{p.stderr}')
+    if not ok:
+        assert p.returncode != 0, f'unexpected success: {args}'
+    return p
+
+
+class Service:
+    def __init__(self, root):
+        self.root = root
+        self.cfg = root/'config.toml'
+        self.cfg.write_text(f'''data_root = "{root}/data"
+runtime_root = "{root}/run"
+executable = "{BIN}"
+hooks = "{root}/hooks"
+git_uid = {os.getuid()}
+lookup_uid = {os.getuid()}
+development = true
+minimum_free_bytes = 0
+minimum_free_percent = 0
+minimum_free_inodes = 0
+max_blob_bytes = 4096
+max_receive_pack_bytes = 65536
+default_repository_bytes = 10485760
+receive_timeout_seconds = 30
+''')
+        bootstrap = json.loads(self.cli('init').stdout)
+        self.operator = bootstrap['user_id']
+        self.token = bootstrap['token']
+        self.token_file = root/'operator-token'
+        self.token_file.write_text(self.token)
+        self.token_file.chmod(0o600)
+        self.cli('install-hooks')
+        self.log = open(root/'service.log','w+')
+        self.daemon = None
+        self.start()
+
+    def cli(self, *args, **kw):
+        return run([BIN, '--config', self.cfg, *args], **kw)
+
+    def start(self):
+        self.daemon = subprocess.Popen([str(BIN),'--config',str(self.cfg),'serve'], stdout=self.log, stderr=self.log)
+        for _ in range(100):
+            try:
+                if self.api('GET','/v1/health/ready')[0] == 200:
+                    return
+            except (OSError, http.client.HTTPException):
+                pass
+            if self.daemon.poll() is not None:
+                self.log.flush()
+                raise AssertionError((self.root/'service.log').read_text())
+            time.sleep(.05)
+        raise AssertionError('daemon startup timed out')
+
+    def stop(self, kill=False):
+        if self.daemon and self.daemon.poll() is None:
+            self.daemon.kill() if kill else self.daemon.terminate()
+            self.daemon.wait(timeout=15)
+
+    def api(self, method, path, body=None, version=None, key=None, token=None, expected=None):
+        sock = socket.socket(socket.AF_UNIX)
+        sock.settimeout(15)
+        sock.connect(str(self.root/'run/management.sock'))
+        conn = http.client.HTTPConnection('localhost')
+        conn.sock = sock
+        headers = {'Authorization':'Bearer '+(token or self.token),'Content-Type':'application/json'}
+        if version is not None: headers['If-Match'] = f'"{version}"'
+        if key is not None: headers['Idempotency-Key'] = key
+        conn.request(method,path,json.dumps(body or {}),headers)
+        res = conn.getresponse()
+        status, value = res.status, json.loads(res.read())
+        conn.close()
+        if expected is not None: assert status == expected, (method,path,status,value)
+        return status,value
+
+    def request(self, method, path, body=None, **kw):
+        status,value = self.api(method,path,body,**kw)
+        assert status < 400, (method,path,status,value)
+        return value
+
+    def wait(self, op):
+        for _ in range(200):
+            result = self.request('GET','/v1/operations/'+op)
+            if result['status'] in ('completed','failed'):
+                assert result['status'] == 'completed', result
+                return result
+            time.sleep(.05)
+        raise AssertionError('operation timed out: '+op)
+
+    def provision(self, name='Disposable', **kw):
+        body={'name':name,**kw}
+        key=str(uuid.uuid4())
+        result=self.request('POST','/v1/repositories',body,key=key)
+        assert self.request('POST','/v1/repositories',body,key=key)==result
+        self.api('POST','/v1/repositories',{'name':'different'},key=key,expected=409)
+        self.wait(result['operation_id'])
+        return result['repository_id']
+
+    def identity(self, name):
+        uid=self.request('POST','/v1/users',{'display_name':name})['id']
+        path=self.root/name
+        run(['ssh-keygen','-q','-t','ed25519','-N','','-f',path])
+        key=self.request('POST',f'/v1/users/{uid}/keys',{'label':name,'public_key':path.with_suffix('.pub').read_text().strip()})['id']
+        return uid,key,path
+
+    def acl(self, repo, entries):
+        r=self.request('GET','/v1/repositories/'+repo)
+        return self.request('PUT',f'/v1/repositories/{repo}/memberships',{'memberships':[{'user_id':uid,'role':role} for uid,role in entries]},version=r['version'])
+
+    def transition(self, repo, action):
+        r=self.request('GET','/v1/repositories/'+repo)
+        result=self.request('POST',f'/v1/repositories/{repo}/{action}',version=r['version'],key=str(uuid.uuid4()))
+        self.wait(result['operation_id'])
+
+
+def integration(root):
+    s=Service(root)
+    sshd=None
+    try:
+        repo=s.provision()
+        writer,wkey,wpath=s.identity('writer')
+        reader,rkey,rpath=s.identity('reader')
+        outsider,okey,opath=s.identity('outsider')
+        s.acl(repo,[(writer,'writer'),(reader,'reader')])
+        public=wpath.with_suffix('.pub').read_text().strip()
+        s.api('POST',f'/v1/users/{reader}/keys',{'label':'duplicate','public_key':public},expected=409)
+        s.api('POST',f'/v1/users/{reader}/keys',{'label':'options','public_key':'command="id" '+public},expected=422)
+        s.api('PATCH','/v1/repositories/'+repo,{'name':'stale'},version=0,expected=412)
+        s.api('POST','/v1/repositories',{'name':'no-key'},expected=400)
+        s.api('POST','/v1/tokens',{'user_id':s.operator,'scopes':['admin'],'repositories':[repo]},expected=422)
+        limited=s.request('POST','/v1/tokens',{'user_id':outsider,'scopes':['read']})['token']
+        s.api('GET','/v1/repositories/'+repo,token=limited,expected=404)
+        s.api('GET','/v1/repositories/'+str(uuid.uuid4()),token=limited,expected=404)
+        print('PASS: policy, duplicate keys, versions, idempotency, private metadata',flush=True)
+
+        # Rootless sshd uses the host account's existing login shell. The generated
+        # per-key command enters the exact Rust restricted parser through this fixed
+        # executable; production installs gitsvc-login as the account shell.
+        bindir=root/'bin';bindir.mkdir()
+        entry=bindir/'gitsvc-session'
+        entry.write_text('#!/usr/bin/python3\nimport os,sys\nos.execv('+repr(str(BIN))+',['+repr(str(BIN))+',"--config",'+repr(str(s.cfg))+',"restricted-login","-c","gitsvc-session "+sys.argv[1]])\n')
+        entry.chmod(0o700)
+        hostkey=root/'hostkey';run(['ssh-keygen','-q','-t','ed25519','-N','','-f',hostkey])
+        with socket.socket() as listener:
+            listener.bind(('127.0.0.1',0));port=listener.getsockname()[1]
+        sshcfg=root/'sshd_config'
+        sshcfg.write_text(f'''Port {port}
+ListenAddress 127.0.0.1
+HostKey {hostkey}
+PidFile {root}/sshd.pid
+AuthorizedKeysFile none
+AuthorizedKeysCommand /usr/bin/env {BIN} --config {s.cfg} authorized-key %t %k
+AuthorizedKeysCommandUser {getpass.getuser()}
+AuthenticationMethods publickey
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+StrictModes no
+PermitRootLogin no
+PermitTTY no
+AllowTcpForwarding no
+AllowStreamLocalForwarding no
+AllowAgentForwarding no
+X11Forwarding no
+PermitTunnel no
+PermitUserRC no
+PermitUserEnvironment no
+SetEnv PATH={bindir}:/usr/bin:/bin
+LogLevel VERBOSE
+''')
+        run(['/usr/sbin/sshd','-t','-f',sshcfg])
+        sshlog=open(root/'ssh.log','w+')
+        sshd=subprocess.Popen(['/usr/sbin/sshd','-D','-e','-f',str(sshcfg)],stdout=sshlog,stderr=sshlog)
+        for _ in range(100):
+            try:
+                with socket.create_connection(('127.0.0.1',port),timeout=.1):break
+            except OSError:time.sleep(.03)
+        options=['ssh','-p',str(port),'-o','BatchMode=yes','-o','StrictHostKeyChecking=no','-o','UserKnownHostsFile=/dev/null','-o','IdentitiesOnly=yes','-o','ConnectTimeout=5']
+        target=getpass.getuser()+'@127.0.0.1'
+        def ssh(key,command,ok=True):return run([*options,'-i',key,target,command],ok=ok)
+        probe=ssh(wpath,'',ok=True)
+        for bad in ['id','git-upload-pack ../../etc/passwd','git-upload-pack \'repos/'+repo+'.git\'; id','git-upload-archive repos/'+repo+'.git','git-receive-pack /etc/passwd']:
+            ssh(wpath,bad,ok=False)
+        env=os.environ.copy()
+        def git_env(key):
+            return {**env,'GIT_SSH_COMMAND':shlex.join([*options,'-i',str(key)])}
+        url=f'ssh://{target}:{port}/repos/{repo}.git'
+        work=root/'work';run(['git','init','-b','main',work]);run(['git','config','user.name','Test'],cwd=work);run(['git','config','user.email','test@example.invalid'],cwd=work)
+        (work/'file').write_text('first\n');run(['git','add','.'],cwd=work);run(['git','commit','-m','first'],cwd=work)
+        run(['git','remote','add','origin',url],cwd=work)
+        run(['git','push','origin','main'],cwd=work,env=git_env(wpath))
+        run(['git','tag','-a','v1','-m','annotated'],cwd=work)
+        run(['git','push','origin','v1'],cwd=work,env=git_env(wpath))
+        run(['git','clone',url,root/'reader-clone'],env=git_env(rpath))
+        run(['git','push','origin','HEAD:refs/heads/reader-denied'],cwd=work,env=git_env(rpath),ok=False)
+        run(['git','ls-remote',url],env=git_env(opath),ok=False)
+        print('PASS: real SSH key lookup, forced-command parser, push, clone, reader denial, nonmember denial',flush=True)
+
+        # Push limits reject new content, while force updates and deletion remain allowed.
+        (work/'large').write_bytes(b'x'*5000);run(['git','add','.'],cwd=work);run(['git','commit','-m','oversized blob'],cwd=work)
+        run(['git','push','origin','main'],cwd=work,env=git_env(wpath),ok=False)
+        run(['git','reset','--hard','HEAD~1'],cwd=work)
+        run(['git','push','origin','HEAD:refs/heads/disposable'],cwd=work,env=git_env(wpath))
+        run(['git','push','origin',':refs/heads/disposable'],cwd=work,env=git_env(wpath))
+        # A pack can exceed its stream limit even though each individual blob fits.
+        packdir=work/'pack';packdir.mkdir()
+        for i in range(40):(packdir/str(i)).write_bytes(os.urandom(3000))
+        run(['git','add','.'],cwd=work);run(['git','commit','-m','pack limit'],cwd=work)
+        run(['git','push','origin','main'],cwd=work,env=git_env(wpath),ok=False)
+        run(['git','reset','--hard','HEAD~1'],cwd=work)
+        current=s.request('GET','/v1/repositories/'+repo)
+        s.request('PATCH','/v1/repositories/'+repo,{'quota_bytes':1},version=current['version'])
+        run(['git','push','origin','HEAD:refs/heads/quota-denied'],cwd=work,env=git_env(wpath),ok=False)
+        current=s.request('GET','/v1/repositories/'+repo)
+        s.request('PATCH','/v1/repositories/'+repo,{'quota_bytes':10485760},version=current['version'])
+        reader_token=s.request('POST','/v1/tokens',{'user_id':reader,'scopes':['manage']})['token']
+        s.api('PATCH','/v1/repositories/'+repo,{'name':'reader cannot manage'},version=current['version']+1,token=reader_token,expected=404)
+        s.api('POST',f'/v1/keys/{rkey}/revoke',token=reader_token,expected=403)
+        s.request('PATCH','/v1/users/'+reader,{'enabled':False},version=1)
+        run(['git','ls-remote',url],env=git_env(rpath),ok=False)
+        s.request('PATCH','/v1/users/'+reader,{'enabled':True},version=2)
+        deny=s.request('POST','/v1/emergency-denies',{'target_type':'user','target_id':reader,'reason':'disposable test'})['id']
+        run(['git','ls-remote',url],env=git_env(rpath),ok=False)
+        s.request('POST',f'/v1/emergency-denies/{deny}/clear')
+        run(['git','ls-remote',url],env=git_env(rpath))
+        run(['git','branch','renamed-main'],cwd=work)
+        run(['git','push','origin','renamed-main'],cwd=work,env=git_env(wpath))
+        current=s.request('GET','/v1/repositories/'+repo)
+        head=s.request('PATCH','/v1/repositories/'+repo,{'default_branch':'renamed-main'},version=current['version'])
+        s.wait(head['operation_id'])
+        assert s.request('GET','/v1/repositories/'+repo)['default_branch']=='renamed-main'
+        for mode in ['check','repack']:
+            s.wait(s.request('POST',f'/v1/repositories/{repo}/maintenance',{'mode':mode})['operation_id'])
+        s.transition(repo,'archive')
+        run(['git','ls-remote',url],env=git_env(rpath))
+        run(['git','push','origin','HEAD:refs/heads/archived-denied'],cwd=work,env=git_env(wpath),ok=False)
+        s.transition(repo,'delete')
+        run(['git','ls-remote',url],env=git_env(rpath),ok=False)
+        s.transition(repo,'restore')
+        assert s.request('GET','/v1/repositories/'+repo)['state']=='archived'
+        s.transition(repo,'unarchive')
+        print('PASS: blob rejection, ref deletion, archive/delete/restore, current permissions',flush=True)
+
+        export=s.request('POST',f'/v1/repositories/{repo}/exports',key=str(uuid.uuid4()))['operation_id'];s.wait(export)
+        dest=root/'export';s.cli('download',export,dest,'--token-file',s.token_file)
+        staged=json.loads(s.cli('stage',dest/'bundle',dest/'manifest.json','--token-file',s.token_file).stdout)
+        imported=s.request('POST','/v1/imports',{'upload_id':staged['upload_id']},key=str(uuid.uuid4()));s.wait(imported['operation_id'])
+        repo2=imported['repository_id'];s.acl(repo2,[(reader,'reader')])
+        url2=f'ssh://{target}:{port}/repos/{repo2}.git'
+        refs1=run(['git','ls-remote',url],env=git_env(rpath)).stdout
+        refs2=run(['git','ls-remote',url2],env=git_env(rpath)).stdout
+        assert refs1==refs2,(refs1,refs2)
+        # Kill the daemon with an admitted receive session. Its uncertain boot
+        # must remain blocked until listener/workers stop and offline reconciliation.
+        crash_session=subprocess.Popen([*options,'-i',str(wpath),target,f"git-receive-pack '/repos/{repo}.git'"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        try:
+            for _ in range(100):
+                if s.request('GET','/v1/sessions')['outstanding_sessions']:break
+                time.sleep(.05)
+            else:raise AssertionError('crash fixture never admitted')
+            s.stop(kill=True)
+            crash_session.communicate(timeout=10)
+            assert crash_session.returncode!=0
+            run(['git','ls-remote',url],env=git_env(rpath),ok=False)
+            s.start()
+            assert s.request('GET','/v1/repositories/'+repo)['barrier']=='all'
+            run(['git','ls-remote',url],env=git_env(rpath),ok=False)
+            s.stop();sshd.terminate();sshd.wait(timeout=10)
+            s.cli('recover','--workers-stopped','reconcile')
+            s.start()
+            sshd=subprocess.Popen(['/usr/sbin/sshd','-D','-e','-f',str(sshcfg)],stdout=sshlog,stderr=sshlog)
+            for _ in range(100):
+                try:
+                    with socket.create_connection(('127.0.0.1',port),timeout=.1):break
+                except OSError:time.sleep(.03)
+            assert s.request('GET','/v1/repositories/'+repo)['barrier'] is None
+            run(['git','ls-remote',url],env=git_env(rpath))
+        finally:
+            if crash_session.poll() is None:crash_session.kill();crash_session.wait(timeout=5)
+        print('PASS: actual daemon SIGKILL during receive, fail-closed restart, offline reconciliation',flush=True)
+        # Both active transfers and new commands on an already-authenticated
+        # multiplexed SSH connection must observe a committed key revocation.
+        master=root/'control-master'
+        run([*options,'-i',wpath,'-M','-S',master,'-f','-N',target])
+        blocked=subprocess.Popen([*options,'-i',str(wpath),'-S',str(master),target,f"git-receive-pack '/repos/{repo}.git'"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        try:
+            for _ in range(100):
+                if s.request('GET','/v1/sessions')['outstanding_sessions']:
+                    break
+                time.sleep(.05)
+            else:raise AssertionError('held receive session never admitted')
+            revoked=s.request('POST',f'/v1/keys/{wkey}/revoke')
+            assert revoked['enforcement']['new_access_blocked']
+            assert revoked['enforcement']['outstanding_sessions']>=1
+            blocked.communicate(timeout=10)
+            assert blocked.returncode!=0
+            run([*options,'-i',wpath,'-S',master,target,f"git-upload-pack '/repos/{repo}.git'"],ok=False)
+            for _ in range(100):
+                enforced=s.request('GET','/v1/keys/'+wkey)['enforcement']
+                if enforced['all_affected_sessions_ended']:break
+                time.sleep(.05)
+            else:raise AssertionError('revocation never finished enforcement')
+        finally:
+            if blocked.poll() is None:blocked.kill();blocked.wait(timeout=5)
+            run([*options,'-S',master,'-O','exit',target])
+        print('PASS: active-session termination and multiplexed-connection revocation',flush=True)
+        # The empty-repository manifest handles unborn HEAD without a failing bundle.
+        empty=s.provision('Empty SHA256',object_format='sha256')
+        empty_export=s.request('POST',f'/v1/repositories/{empty}/exports',key=str(uuid.uuid4()))['operation_id'];s.wait(empty_export)
+        empty_dest=root/'empty-export';s.cli('download',empty_export,empty_dest,'--token-file',s.token_file)
+        empty_manifest=json.loads((empty_dest/'manifest.json').read_text())
+        assert empty_manifest['refs']=={} and empty_manifest['bundle_bytes']==0
+        empty_stage=json.loads(s.cli('stage',empty_dest/'bundle',empty_dest/'manifest.json','--token-file',s.token_file).stdout)
+        empty_import=s.request('POST','/v1/imports',{'upload_id':empty_stage['upload_id']},key=str(uuid.uuid4()));s.wait(empty_import['operation_id'])
+        assert s.request('GET','/v1/repositories/'+empty_import['repository_id'])['object_format']=='sha256'
+        malicious={**empty_manifest,'refs':{'refs/merge-requests/1/head':'a'*64}}
+        (root/'malicious.json').write_text(json.dumps(malicious))
+        s.cli('stage',empty_dest/'bundle',root/'malicious.json','--token-file',s.token_file,ok=False)
+        print('PASS: pack/quota limits, token scopes, disabled users, emergency deny, default branch, maintenance, empty SHA256 round trip',flush=True)
+        s.request('POST',f'/v1/keys/{rkey}/revoke')
+        run(['git','ls-remote',url],env=git_env(rpath),ok=False)
+        s.api('POST',f'/v1/users/{reader}/keys',{'label':'reassigned revoked','public_key':rpath.with_suffix('.pub').read_text().strip()},expected=409)
+        events=s.request('GET','/v1/audit-events')['items']
+        assert any(e['action']=='git.ref_update' and e['result']=='confirmed' for e in events)
+        assert self_secret_absent(json.dumps(events),s.token)
+        s.stop();s.start();assert s.request('GET','/v1/repositories/'+repo)['state']=='active'
+        s.cli('recover','--workers-stopped','bootstrap-token',ok=False)
+        print('PASS: bundle round trip, exact refs, key revocation/tombstones, confirmed audit, restart, offline ownership lock',flush=True)
+    except Exception:
+        s.log.flush()
+        print('SERVICE LOG:',(root/'service.log').read_text())
+        if (root/'ssh.log').exists():print('SSH LOG tail:', '\n'.join((root/'ssh.log').read_text().splitlines()[-30:]))
+        raise
+    finally:
+        if sshd and sshd.poll() is None:sshd.terminate();sshd.wait(timeout=10)
+        s.stop()
+
+
+def self_secret_absent(text,secret):return secret not in text
+
+if __name__=='__main__':
+    with tempfile.TemporaryDirectory(prefix='cpgit-') as tmp:
+        integration(Path(tmp))

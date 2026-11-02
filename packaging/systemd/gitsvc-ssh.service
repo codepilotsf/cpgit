@@ -1,0 +1,33 @@
+[Unit]
+Description=Dedicated OpenSSH listener for private Git access
+After=network.target gitsvc.service
+Requires=gitsvc.service
+RequiresMountsFor=/var/lib/gitsvc
+
+[Service]
+Type=simple
+ExecStartPre=/usr/sbin/sshd -t -f /etc/gitsvc/sshd_config
+ExecStart=/usr/sbin/sshd -D -e -f /etc/gitsvc/sshd_config
+Restart=on-failure
+RestartSec=3
+RuntimeDirectory=gitsvc-ssh
+RuntimeDirectoryMode=0755
+UMask=0007
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/gitsvc/repos /var/lib/gitsvc/locks /run/gitsvc-ssh
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+LimitNOFILE=4096
+TasksMax=256
+MemoryMax=1536M
+CPUQuota=200%
+KillMode=control-group
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

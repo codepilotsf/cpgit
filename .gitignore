@@ -1,0 +1,6 @@
+/target/
+/.local/
+*.sqlite3*
+*.sock
+__pycache__/
+*.pyc

@@ -1,0 +1,1205 @@
+use crate::{
+    config::Config,
+    git, id, now,
+    policy::{Core, Shared},
+    store::{self, Caller},
+};
+use anyhow::{Context, Result, bail, ensure};
+use axum::{
+    Json, Router,
+    body::{Body, to_bytes},
+    extract::{ConnectInfo, State, connect_info::Connected},
+    http::{HeaderMap, Request, StatusCode},
+    response::{IntoResponse, Response},
+};
+use rusqlite::{OptionalExtension, params};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{Read, Write},
+    os::unix::{
+        fs::{FileTypeExt, PermissionsExt},
+        net::UnixStream,
+    },
+    path::Path,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+#[derive(Clone, Copy)]
+pub struct Peer {
+    pub uid: u32,
+    pub pid: i32,
+}
+impl Connected<axum::serve::IncomingStream<'_, tokio::net::UnixListener>> for Peer {
+    fn connect_info(stream: axum::serve::IncomingStream<'_, tokio::net::UnixListener>) -> Self {
+        let cred = stream.io().peer_cred().expect("Unix peer credentials");
+        Self {
+            uid: cred.uid(),
+            pid: cred.pid().unwrap_or(-1),
+        }
+    }
+}
+#[derive(Clone)]
+struct Endpoint {
+    shared: Shared,
+    kind: &'static str,
+}
+pub struct Reply(pub u16, pub Value);
+impl IntoResponse for Reply {
+    fn into_response(self) -> Response {
+        let version = self.1.get("version").and_then(Value::as_i64);
+        let mut res = (StatusCode::from_u16(self.0).unwrap(), Json(self.1)).into_response();
+        if let Some(v) = version {
+            res.headers_mut()
+                .insert("etag", format!("\"{v}\"").parse().unwrap());
+        }
+        res
+    }
+}
+fn failure(error: anyhow::Error, request: &str) -> Reply {
+    let text = error.to_string();
+    let (status, code) = match text.as_str() {
+        "unauthorized" => (401, "unauthorized"),
+        "forbidden" => (403, "forbidden"),
+        "not found" | "not_found" => (404, "not_found"),
+        "stale_etag" => (412, "stale_version"),
+        "etag_required" => (428, "version_required"),
+        "idempotency_required" => (400, "idempotency_required"),
+        "conflict" => (409, "conflict"),
+        "invalid_input" => (422, "invalid_input"),
+        "too_large" => (413, "too_large"),
+        "session admission limit" | "repository writer busy" => (429, "admission_limit"),
+        "access denied" | "repository unavailable" | "repository transition in progress" => {
+            (403, "access_denied")
+        }
+        _ => (503, "temporarily_unavailable"),
+    };
+    // No arbitrary error text crosses this boundary: filesystem paths, SQL errors,
+    // client data, native Git stderr and secrets are deliberately excluded.
+    Reply(status, json!({"error":{"code":code},"request_id":request}))
+}
+async fn handle(
+    State(endpoint): State<Endpoint>,
+    ConnectInfo(peer): ConnectInfo<Peer>,
+    req: Request<Body>,
+) -> Response {
+    let request = id();
+    let method = req.method().to_string();
+    let path = req.uri().path().to_owned();
+    let query = req.uri().query().unwrap_or("").to_owned();
+    let headers = req.headers().clone();
+    let body =
+        match tokio::time::timeout(Duration::from_secs(5), to_bytes(req.into_body(), 16 << 20))
+            .await
+        {
+            Ok(Ok(b)) => b,
+            _ => return failure(anyhow::anyhow!("too_large"), &request).into_response(),
+        };
+    let input: Value = if body.is_empty() {
+        json!({})
+    } else {
+        match serde_json::from_slice(&body) {
+            Ok(v) => v,
+            Err(_) => return failure(anyhow::anyhow!("invalid_input"), &request).into_response(),
+        }
+    };
+    let request_copy = request.clone();
+    let result = tokio::task::spawn_blocking(move || -> Result<Reply> {
+        if endpoint.kind == "sessions" && method == "POST" && path == "/pre-receive" {
+            return Ok(Reply(
+                200,
+                crate::ssh::pre_receive(&endpoint.shared, &input, peer.uid)?,
+            ));
+        }
+        let mut core = endpoint
+            .shared
+            .lock()
+            .map_err(|_| anyhow::anyhow!("service lock poisoned"))?;
+        let expected = match endpoint.kind {
+            "management" => unsafe { libc::geteuid() },
+            "lookup" => core.cfg.lookup_uid,
+            _ => core.cfg.git_uid,
+        };
+        ensure!(peer.uid == expected, "forbidden");
+        if endpoint.kind != "management" {
+            return internal(&mut core, endpoint.kind, &method, &path, &input, peer);
+        }
+        manage(
+            &mut core,
+            &method,
+            &path,
+            &query,
+            &headers,
+            input,
+            &request_copy,
+        )
+    })
+    .await;
+    match result {
+        Ok(Ok(reply)) => reply.into_response(),
+        Ok(Err(error)) => failure(error, &request).into_response(),
+        Err(_) => failure(anyhow::anyhow!("worker failure"), &request).into_response(),
+    }
+}
+pub async fn serve(cfg: Config) -> Result<()> {
+    cfg.prepare()?;
+    let _owner = cfg.ownership_lock()?;
+    crate::ssh::verify_hooks(&cfg)?;
+    let shared = Arc::new(Mutex::new(Core::new(cfg.clone())?));
+    crate::jobs::recover(&shared)?;
+    let mut handles = Vec::new();
+    let (shutdown, rx) = tokio::sync::watch::channel(false);
+    for kind in ["management", "lookup", "sessions"] {
+        let path = cfg.socket(kind);
+        if path.exists() {
+            ensure!(
+                fs::symlink_metadata(&path)?.file_type().is_socket(),
+                "refusing to replace non-socket runtime entry"
+            );
+            fs::remove_file(&path)?;
+        }
+        let listener = tokio::net::UnixListener::bind(&path)?;
+        fs::set_permissions(
+            &path,
+            fs::Permissions::from_mode(if kind == "management" { 0o600 } else { 0o660 }),
+        )?;
+        if kind != "management"
+            && let Some(gid) = if kind == "lookup" {
+                cfg.lookup_gid
+            } else {
+                cfg.git_gid
+            }
+        {
+            crate::config::group(&path, gid)?;
+        }
+        let router = Router::new().fallback(handle).with_state(Endpoint {
+            shared: shared.clone(),
+            kind,
+        });
+        let mut stop = rx.clone();
+        handles.push(tokio::spawn(async move {
+            axum::serve(
+                listener,
+                router.into_make_service_with_connect_info::<Peer>(),
+            )
+            .with_graceful_shutdown(async move {
+                let _ = stop.changed().await;
+            })
+            .await
+        }));
+    }
+    let worker_shared = shared.clone();
+    let mut worker_stop = rx.clone();
+    let worker = tokio::spawn(async move {
+        loop {
+            tokio::select! {_=worker_stop.changed()=>break,_=tokio::time::sleep(Duration::from_millis(100))=>{let state=worker_shared.clone();let result=tokio::task::spawn_blocking(move||crate::jobs::tick(&state)).await;if !matches!(result,Ok(Ok(()))){eprintln!("gitsvc: background reconciliation failed; affected operations remain blocked");}}}
+        }
+    });
+    eprintln!(
+        "gitsvc: ready; SQLite {}; management on local Unix socket; development={}",
+        rusqlite::version(),
+        cfg.development
+    );
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    tokio::select! {_=tokio::signal::ctrl_c()=>{},_=term.recv()=>{}}
+    shared.lock().unwrap().shutting_down = true;
+    // Workers check the daemon every 250ms and kill their child groups on denial.
+    for _ in 0..100 {
+        if shared.lock().unwrap().sessions.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    shutdown.send(true)?;
+    for h in handles {
+        let _ = tokio::time::timeout(Duration::from_secs(5), h).await;
+    }
+    let _ = worker.await;
+    shared
+        .lock()
+        .unwrap()
+        .db
+        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+    for kind in ["management", "lookup", "sessions"] {
+        fs::remove_file(cfg.socket(kind))?;
+    }
+    Ok(())
+}
+fn text<'a>(body: &'a Value, key: &str) -> Result<&'a str> {
+    body.get(key)
+        .and_then(Value::as_str)
+        .context("invalid_input")
+}
+fn boolean(body: &Value, key: &str, default: bool) -> Result<bool> {
+    match body.get(key) {
+        None => Ok(default),
+        Some(v) => v.as_bool().context("invalid_input"),
+    }
+}
+fn admin(caller: &Caller) -> Result<()> {
+    ensure!(caller.admin, "forbidden");
+    Ok(())
+}
+fn etag(headers: &HeaderMap, version: i64) -> Result<()> {
+    let h = headers.get("if-match").context("etag_required")?.to_str()?;
+    ensure!(h == format!("\"{version}\""), "stale_etag");
+    Ok(())
+}
+fn page(query: &str, key: &str) -> Option<String> {
+    query
+        .split('&')
+        .find_map(|p| p.strip_prefix(&format!("{key}=")).map(str::to_owned))
+}
+fn manage(
+    core: &mut Core,
+    method: &str,
+    path: &str,
+    query: &str,
+    headers: &HeaderMap,
+    body: Value,
+    request: &str,
+) -> Result<Reply> {
+    if method == "GET" && path == "/v1/health/live" {
+        return Ok(Reply(200, json!({"live":true})));
+    }
+    core.cfg.verify_volume()?;
+    let token = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .context("unauthorized")?;
+    let caller = store::authenticate(&core.db, token)?.context("unauthorized")?;
+    ensure!(
+        !store::denied(&core.db, "user", &caller.user_id)?,
+        "forbidden"
+    );
+    let parts: Vec<_> = path.trim_matches('/').split('/').collect();
+    ensure!(parts.first() == Some(&"v1"), "not_found");
+    if method == "GET" {
+        return read(core, &caller, &parts, query);
+    }
+    ensure!(["POST", "PUT", "PATCH"].contains(&method), "not_found");
+    let needs_idem = matches!(
+        parts.as_slice(),
+        ["v1", "repositories"]
+            | ["v1", "imports"]
+            | [
+                "v1",
+                "repositories",
+                _,
+                "archive" | "unarchive" | "delete" | "restore" | "exports"
+            ]
+    );
+    let key = headers.get("idempotency-key").and_then(|v| v.to_str().ok());
+    ensure!(!needs_idem || key.is_some(), "idempotency_required");
+    if let Some(key) = key {
+        ensure!(
+            !key.is_empty()
+                && key.len() <= 128
+                && key
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)),
+            "invalid_input"
+        );
+    }
+    let hash = crate::digest(
+        format!(
+            "{method}\n{path}\n{}\n{}",
+            headers
+                .get("if-match")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or(""),
+            body
+        )
+        .as_bytes(),
+    );
+    if let Some(key) = key {
+        let prior: Option<(String, String, u16)> = core
+            .db
+            .query_row(
+                "SELECT digest,response,status FROM idempotency_records WHERE caller=? AND key=?",
+                params![caller.token_id, key],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        if let Some((digest, response, status)) = prior {
+            ensure!(digest == hash, "conflict");
+            return Ok(Reply(status, serde_json::from_str(&response)?));
+        }
+    }
+    if let ("PATCH", ["v1", "repositories", repo_id]) = (method, parts.as_slice())
+        && let Some(branch) = body.get("default_branch")
+    {
+        let repo = core.caller_access(&caller, repo_id, true)?;
+        etag(headers, repo.version)?;
+        let branch = branch.as_str().context("invalid_input")?;
+        git::valid_branch(&core.cfg, branch).map_err(|_| anyhow::anyhow!("invalid_input"))?;
+        let path = git::verify_identity(&core.cfg, &repo)?;
+        let refs = git::refs(&core.cfg, &path)?;
+        ensure!(
+            refs.is_empty() || refs.contains_key(&format!("refs/heads/{branch}")),
+            "invalid_input"
+        );
+    }
+    core.db.execute_batch("BEGIN IMMEDIATE")?;
+    let result = (|| {
+        let reply = mutate(core, &caller, method, &parts, headers, &body, request)?;
+        if let Some(key) = key {
+            ensure!(
+                !matches!(parts.as_slice(), ["v1", "tokens"]),
+                "invalid_input"
+            );
+            core.db.execute("INSERT INTO idempotency_records(caller,key,digest,response,status,created_at) VALUES(?,?,?,?,?,?)",params![caller.token_id,key,hash,reply.1.to_string(),reply.0,now()])?;
+        }
+        Ok(reply)
+    })();
+    match result {
+        Ok(reply) => {
+            if let Err(error) = core.db.execute_batch("COMMIT") {
+                if !core.db.is_autocommit() {
+                    let _ = core.db.execute_batch("ROLLBACK");
+                }
+                return Err(error.into());
+            }
+            Ok(reply)
+        }
+        Err(err) => {
+            if !core.db.is_autocommit() {
+                core.db.execute_batch("ROLLBACK")?;
+            }
+            let target = parts
+                .iter()
+                .find(|p| crate::valid_id(p))
+                .copied()
+                .unwrap_or("service");
+            store::audit(
+                &core.db,
+                &caller.user_id,
+                "management.mutation",
+                target,
+                "denied",
+                request,
+                json!({"method":method}),
+            )?;
+            Err(err)
+        }
+    }
+}
+fn read(core: &mut Core, caller: &Caller, parts: &[&str], query: &str) -> Result<Reply> {
+    let data = match parts {
+        ["v1", "health", "ready"] => {
+            admin(caller)?;
+            ensure!(
+                fs2::available_space(core.cfg.data_root.join("control"))? > 65536,
+                "audit storage unavailable"
+            );
+            core.db
+                .execute("UPDATE health_probe SET nonce=? WHERE id=1", [id()])?;
+            json!({"ready":!core.shutting_down,"policy_revision":store::revision(&core.db)?,"sqlite":rusqlite::version(),"sessions":core.sessions.len(),"storage":git::capacity(&core.cfg,core.reserved(),0).ok()})
+        }
+        ["v1", "storage"] => {
+            admin(caller)?;
+            git::capacity(&core.cfg, core.reserved(), 0)?
+        }
+        ["v1", "sessions"] => {
+            admin(caller)?;
+            let items=core.sessions.values().map(|s|json!({"id":s.id,"user_id":s.user,"key_id":s.key,"repository_id":s.repo,"operation":if s.write{"write"}else{"read"},"policy_allows":core.access(&s.key,&s.repo,s.write).is_ok(),"heartbeat_age_seconds":s.heartbeat.elapsed().as_secs()})).collect::<Vec<_>>();
+            json!({"items":items,"outstanding_sessions":items.len()})
+        }
+        ["v1", "keys", key] => {
+            let row: (String, String, String, Option<i64>) = core
+                .db
+                .query_row(
+                    "SELECT user_id,label,fingerprint,revoked_at FROM ssh_keys WHERE id=?",
+                    [key],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
+                .optional()?
+                .context("not_found")?;
+            ensure!(caller.admin || row.0 == caller.user_id, "not_found");
+            json!({"id":key,"user_id":row.0,"label":row.1,"fingerprint":row.2,"revoked_at":row.3,"enforcement":enforcement(core,|s|s.key==*key)})
+        }
+        ["v1", "exports", operation, "content"] => {
+            let offset = page(query, "offset")
+                .unwrap_or("0".into())
+                .parse::<u64>()
+                .context("invalid_input")?;
+            crate::jobs::download(core, caller, operation, offset)?
+        }
+        ["v1", "users"] => {
+            admin(caller)?;
+            let mut stmt=core.db.prepare("SELECT id,display_name,enabled,service_admin,version FROM users WHERE id>? ORDER BY id LIMIT 100")?;
+            let rows=stmt.query_map([page(query,"after").unwrap_or_default()],|r|Ok(json!({"id":r.get::<_,String>(0)?,"display_name":r.get::<_,String>(1)?,"enabled":r.get::<_,bool>(2)?,"service_admin":r.get::<_,bool>(3)?,"version":r.get::<_,i64>(4)?})))?.collect::<std::result::Result<Vec<_>,_>>()?;
+            json!({"items":rows,"next_after":rows.last().map(|r|r["id"].clone())})
+        }
+        ["v1", "repositories"] => {
+            let mut stmt = core
+                .db
+                .prepare("SELECT id FROM repositories WHERE id>? ORDER BY id LIMIT 101")?;
+            let ids = stmt
+                .query_map([page(query, "after").unwrap_or_default()], |r| {
+                    r.get::<_, String>(0)
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            let scanned = ids.get(99).cloned();
+            let has_more = ids.len() > 100;
+            let mut items = Vec::new();
+            for repo_id in ids.iter().take(100) {
+                if let Ok(repo) = core.caller_access(caller, repo_id, false)
+                    && (repo.state != "deleted"
+                        || page(query, "include_deleted").as_deref() == Some("true"))
+                {
+                    items.push(repository_json(core, &repo)?);
+                }
+            }
+            json!({"items":items,"next_after":if has_more{scanned}else{None}})
+        }
+        ["v1", "repositories", repo_id] => {
+            repository_json(core, &core.caller_access(caller, repo_id, false)?)?
+        }
+        ["v1", "repositories", repo_id, "memberships"] => {
+            core.caller_access(caller, repo_id, true)?;
+            let mut stmt = core.db.prepare(
+                "SELECT user_id,role FROM memberships WHERE repository_id=? ORDER BY user_id",
+            )?;
+            let rows = stmt
+                .query_map([repo_id], |r| {
+                    Ok(json!({"user_id":r.get::<_,String>(0)?,"role":r.get::<_,String>(1)?}))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            json!({"items":rows})
+        }
+        ["v1", "operations", operation] => {
+            let (kind,repo_id,phase,status,error,artifact):(String,Option<String>,String,String,Option<String>,Option<String>)=core.db.query_row("SELECT kind,repository_id,phase,status,error,artifact FROM operations WHERE id=?",[operation],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?))).optional()?.context("not_found")?;
+            if let Some(repo) = &repo_id {
+                core.caller_access(caller, repo, true)?;
+            } else {
+                admin(caller)?;
+            }
+            json!({"id":operation,"kind":kind,"repository_id":repo_id,"phase":phase,"status":status,"error":error,"artifact":artifact})
+        }
+        ["v1", "audit-events"] => {
+            let repo = page(query, "repository_id");
+            if let Some(repo) = &repo {
+                core.caller_access(caller, repo, true)?;
+            } else {
+                admin(caller)?;
+            }
+            let after = page(query, "after")
+                .unwrap_or("0".into())
+                .parse::<i64>()
+                .context("invalid_input")?;
+            let mut stmt=core.db.prepare("SELECT id,timestamp,actor,action,target,result,correlation_id,policy_revision,details FROM audit_events WHERE id>? AND (? IS NULL OR target=?) ORDER BY id LIMIT 100")?;
+            let items=stmt.query_map(params![after,repo,repo],|r|Ok(json!({"id":r.get::<_,i64>(0)?,"timestamp":r.get::<_,i64>(1)?,"actor":r.get::<_,String>(2)?,"action":r.get::<_,String>(3)?,"target":r.get::<_,String>(4)?,"result":r.get::<_,String>(5)?,"correlation_id":r.get::<_,String>(6)?,"policy_revision":r.get::<_,i64>(7)?,"details":serde_json::from_str::<Value>(&r.get::<_,String>(8)?).unwrap_or(Value::Null)})))?.collect::<std::result::Result<Vec<_>,_>>()?;
+            json!({"items":items,"next_after":items.last().map(|r|r["id"].clone())})
+        }
+        _ => bail!("not_found"),
+    };
+    Ok(Reply(200, data))
+}
+fn repository_json(core: &Core, repo: &store::Repository) -> Result<Value> {
+    let mut v = serde_json::to_value(repo)?;
+    v["ssh_url"] = json!(format!(
+        "ssh://git@{}:{}/repos/{}.git",
+        core.cfg.public_ssh_host, core.cfg.public_ssh_port, repo.id
+    ));
+    Ok(v)
+}
+fn mutate(
+    core: &mut Core,
+    caller: &Caller,
+    method: &str,
+    parts: &[&str],
+    headers: &HeaderMap,
+    body: &Value,
+    request: &str,
+) -> Result<Reply> {
+    let fields: &[&str] = match (method, parts) {
+        ("POST", ["v1", "users"]) => &["display_name"],
+        ("PATCH", ["v1", "users", _]) => &["display_name", "enabled", "service_admin"],
+        ("POST", ["v1", "users", _, "keys"]) => &["label", "public_key"],
+        ("POST", ["v1", "tokens"]) => &["user_id", "scopes", "repositories", "expires_at"],
+        ("POST", ["v1", "repositories"]) => {
+            &["name", "default_branch", "object_format", "quota_bytes"]
+        }
+        ("PATCH", ["v1", "repositories", _]) => &["name", "default_branch", "quota_bytes"],
+        ("PUT", ["v1", "repositories", _, "memberships"]) => &["memberships"],
+        ("POST", ["v1", "emergency-denies"]) => &["target_type", "target_id", "reason"],
+        ("POST", ["v1", "uploads"]) => &["upload_id", "manifest"],
+        ("POST", ["v1", "imports"]) => &["upload_id", "quota_bytes"],
+        ("POST", ["v1", "repositories", _, "maintenance"]) => &["mode"],
+        _ => &[],
+    };
+    ensure!(
+        body.as_object()
+            .is_some_and(|map| map.keys().all(|k| fields.contains(&k.as_str()))),
+        "invalid_input"
+    );
+    let actor = &caller.user_id;
+    let mut result = 200;
+    let output = match (method, parts) {
+        ("POST", ["v1", "users"]) => {
+            admin(caller)?;
+            let name = text(body, "display_name")?;
+            crate::label(name).map_err(|_| anyhow::anyhow!("invalid_input"))?;
+            let uid = id();
+            core.db.execute(
+                "INSERT INTO users(id,display_name,enabled,created_at) VALUES(?,?,1,?)",
+                params![uid, name, now()],
+            )?;
+            store::bump(&core.db)?;
+            store::audit(
+                &core.db,
+                actor,
+                "user.create",
+                &uid,
+                "completed",
+                request,
+                json!({}),
+            )?;
+            result = 201;
+            json!({"id":uid,"version":1})
+        }
+        ("PATCH", ["v1", "users", uid]) => {
+            admin(caller)?;
+            let version = core
+                .db
+                .query_row("SELECT version FROM users WHERE id=?", [uid], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .optional()?
+                .context("not_found")?;
+            etag(headers, version)?;
+            let enabled = boolean(body, "enabled", true)?;
+            if !enabled {
+                ensure!(*uid != actor, "conflict");
+            }
+            if let Some(name) = body.get("display_name") {
+                let name = name.as_str().context("invalid_input")?;
+                crate::label(name).map_err(|_| anyhow::anyhow!("invalid_input"))?;
+                core.db.execute(
+                    "UPDATE users SET display_name=? WHERE id=?",
+                    params![name, uid],
+                )?;
+            }
+            if body.get("enabled").is_some() {
+                core.db.execute(
+                    "UPDATE users SET enabled=? WHERE id=?",
+                    params![enabled, uid],
+                )?;
+            }
+            if body.get("service_admin").is_some() {
+                let promote = boolean(body, "service_admin", false)?;
+                ensure!(promote || *uid != actor, "conflict");
+                core.db.execute(
+                    "UPDATE users SET service_admin=? WHERE id=?",
+                    params![promote, uid],
+                )?;
+            }
+            core.db
+                .execute("UPDATE users SET version=version+1 WHERE id=?", [uid])?;
+            store::bump(&core.db)?;
+            store::audit(
+                &core.db,
+                actor,
+                "user.update",
+                uid,
+                "completed",
+                request,
+                json!({"enabled":body.get("enabled"),"service_admin":body.get("service_admin")}),
+            )?;
+            json!({"id":uid,"version":version+1,"enforcement":enforcement(core,|s|s.user==*uid)})
+        }
+        ("POST", ["v1", "users", uid, "keys"]) => {
+            ensure!(
+                caller.admin
+                    || (*uid == actor
+                        && caller.scopes.iter().any(|s| s == "keys")
+                        && caller.repositories.is_empty()),
+                "forbidden"
+            );
+            let (public, fingerprint) = crate::policy::parse_key(text(body, "public_key")?)
+                .map_err(|_| anyhow::anyhow!("invalid_input"))?;
+            let name = text(body, "label")?;
+            crate::label(name).map_err(|_| anyhow::anyhow!("invalid_input"))?;
+            let duplicate: bool = core.db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM ssh_keys WHERE fingerprint=?)",
+                [&fingerprint],
+                |r| r.get(0),
+            )?;
+            ensure!(!duplicate, "conflict");
+            let kid = id();
+            core.db.execute("INSERT INTO ssh_keys(id,user_id,public_key,fingerprint,label,created_at) VALUES(?,?,?,?,?,?)",params![kid,uid,public,fingerprint,name,now()])?;
+            store::bump(&core.db)?;
+            store::audit(
+                &core.db,
+                actor,
+                "key.register",
+                &kid,
+                "completed",
+                request,
+                json!({"user_id":uid,"fingerprint":fingerprint}),
+            )?;
+            result = 201;
+            json!({"id":kid,"fingerprint":fingerprint})
+        }
+        ("POST", ["v1", "keys", kid, "revoke"]) => {
+            let owner: String = core
+                .db
+                .query_row("SELECT user_id FROM ssh_keys WHERE id=?", [kid], |r| {
+                    r.get(0)
+                })
+                .optional()?
+                .context("not_found")?;
+            ensure!(
+                caller.admin
+                    || (owner == *actor
+                        && caller.scopes.iter().any(|s| s == "keys")
+                        && caller.repositories.is_empty()),
+                "forbidden"
+            );
+            core.db.execute(
+                "UPDATE ssh_keys SET revoked_at=COALESCE(revoked_at,?) WHERE id=?",
+                params![now(), kid],
+            )?;
+            store::bump(&core.db)?;
+            store::audit(
+                &core.db,
+                actor,
+                "key.revoke",
+                kid,
+                "completed",
+                request,
+                json!({}),
+            )?;
+            json!({"id":kid,"enforcement":enforcement(core,|s|s.key==*kid)})
+        }
+        ("POST", ["v1", "tokens"]) => {
+            admin(caller)?;
+            let user = text(body, "user_id")?;
+            let target_admin: bool = core
+                .db
+                .query_row("SELECT service_admin FROM users WHERE id=?", [user], |r| {
+                    r.get(0)
+                })
+                .optional()?
+                .context("not_found")?;
+            let scopes = body
+                .get("scopes")
+                .and_then(Value::as_array)
+                .context("invalid_input")?;
+            ensure!(
+                !scopes.is_empty()
+                    && scopes.iter().all(|s| s
+                        .as_str()
+                        .is_some_and(|s| ["admin", "read", "manage", "keys"].contains(&s))),
+                "invalid_input"
+            );
+            let repos = body.get("repositories").cloned().unwrap_or(json!([]));
+            ensure!(
+                repos
+                    .as_array()
+                    .is_some_and(|a| a.iter().all(|r| r.as_str().is_some_and(crate::valid_id))),
+                "invalid_input"
+            );
+            let token = crate::secret()?;
+            ensure!(
+                !scopes.iter().any(|s| s == "admin")
+                    || (target_admin && repos.as_array().is_some_and(Vec::is_empty)),
+                "invalid_input"
+            );
+            let tid = id();
+            let expiry = body
+                .get("expires_at")
+                .and_then(Value::as_i64)
+                .unwrap_or(now() + 7 * 86400);
+            ensure!(expiry > now(), "invalid_input");
+            core.db.execute("INSERT INTO api_tokens(id,digest,user_id,scopes,repositories,expires_at,created_at) VALUES(?,?,?,?,?,?,?)",params![tid,crate::digest(token.as_bytes()),user,json!(scopes).to_string(),repos.to_string(),expiry,now()])?;
+            store::audit(
+                &core.db,
+                actor,
+                "token.create",
+                &tid,
+                "completed",
+                request,
+                json!({"user_id":user,"expires_at":expiry}),
+            )?;
+            json!({"id":tid,"token":token,"expires_at":expiry})
+        }
+        ("POST", ["v1", "tokens", tid, "revoke"]) => {
+            admin(caller)?;
+            ensure!(
+                core.db.execute(
+                    "UPDATE api_tokens SET revoked_at=COALESCE(revoked_at,?) WHERE id=?",
+                    params![now(), tid]
+                )? > 0,
+                "not_found"
+            );
+            store::audit(
+                &core.db,
+                actor,
+                "token.revoke",
+                tid,
+                "completed",
+                request,
+                json!({}),
+            )?;
+            json!({"id":tid,"revoked":true})
+        }
+        ("POST", ["v1", "repositories"]) => {
+            admin(caller)?;
+            let name = text(body, "name")?;
+            crate::label(name).map_err(|_| anyhow::anyhow!("invalid_input"))?;
+            let branch = body
+                .get("default_branch")
+                .and_then(Value::as_str)
+                .unwrap_or("main");
+            git::valid_branch(&core.cfg, branch).map_err(|_| anyhow::anyhow!("invalid_input"))?;
+            let format = body
+                .get("object_format")
+                .and_then(Value::as_str)
+                .unwrap_or("sha1");
+            ensure!(["sha1", "sha256"].contains(&format), "invalid_input");
+            let quota = body
+                .get("quota_bytes")
+                .and_then(Value::as_u64)
+                .unwrap_or(core.cfg.default_repository_bytes);
+            ensure!(quota > 0 && quota <= i64::MAX as u64, "invalid_input");
+            git::capacity(&core.cfg, core.reserved(), 1 << 20)?;
+            let repo = id();
+            let operation = id();
+            core.db.execute("INSERT INTO repositories(id,name,state,default_branch,object_format,quota_bytes,created_at) VALUES(?,?,'provisioning',?,?,?,?)",params![repo,name,branch,format,quota as i64,now()])?;
+            core.db.execute(
+                "INSERT INTO memberships VALUES(?,?,'admin')",
+                params![repo, actor],
+            )?;
+            operation_insert(core, &operation, "provision", &repo, "pending")?;
+            store::audit(
+                &core.db,
+                actor,
+                "repository.create",
+                &repo,
+                "intent",
+                &operation,
+                json!({}),
+            )?;
+            result = 202;
+            json!({"repository_id":repo,"operation_id":operation,"state":"provisioning","version":1})
+        }
+        ("PUT", ["v1", "repositories", repo_id, "memberships"]) => {
+            let repo = core.caller_access(caller, repo_id, true)?;
+            etag(headers, repo.version)?;
+            let memberships = body
+                .get("memberships")
+                .and_then(Value::as_array)
+                .context("invalid_input")?;
+            ensure!(memberships.len() <= 10000, "invalid_input");
+            let mut seen = std::collections::HashSet::new();
+            for member in memberships {
+                let uid = text(member, "user_id")?;
+                let role = text(member, "role")?;
+                ensure!(
+                    seen.insert(uid) && ["reader", "writer", "admin"].contains(&role),
+                    "invalid_input"
+                );
+                ensure!(
+                    core.db.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM users WHERE id=?)",
+                        [uid],
+                        |r| r.get::<_, bool>(0)
+                    )?,
+                    "invalid_input"
+                );
+            }
+            core.db
+                .execute("DELETE FROM memberships WHERE repository_id=?", [repo_id])?;
+            for member in memberships {
+                core.db.execute(
+                    "INSERT INTO memberships VALUES(?,?,?)",
+                    params![repo_id, text(member, "user_id")?, text(member, "role")?],
+                )?;
+            }
+            core.db.execute(
+                "UPDATE repositories SET version=version+1 WHERE id=?",
+                [repo_id],
+            )?;
+            store::bump(&core.db)?;
+            store::audit(
+                &core.db,
+                actor,
+                "membership.replace",
+                repo_id,
+                "completed",
+                request,
+                json!({"membership_count":memberships.len()}),
+            )?;
+            for chunk in memberships.chunks(200) {
+                store::audit(
+                    &core.db,
+                    actor,
+                    "membership.snapshot",
+                    repo_id,
+                    "completed",
+                    request,
+                    json!({"memberships":chunk}),
+                )?;
+            }
+            json!({"id":repo_id,"version":repo.version+1,"enforcement":enforcement(core,|s|s.repo==*repo_id)})
+        }
+        ("PATCH", ["v1", "repositories", repo_id]) => {
+            let repo = core.caller_access(caller, repo_id, true)?;
+            etag(headers, repo.version)?;
+            ensure!(repo.barrier.is_none(), "conflict");
+            if let Some(name) = body.get("name") {
+                let name = name.as_str().context("invalid_input")?;
+                crate::label(name).map_err(|_| anyhow::anyhow!("invalid_input"))?;
+                core.db.execute(
+                    "UPDATE repositories SET name=? WHERE id=?",
+                    params![name, repo_id],
+                )?;
+            }
+            if let Some(quota) = body.get("quota_bytes") {
+                admin(caller)?;
+                let quota = quota.as_u64().context("invalid_input")?;
+                ensure!(quota > 0 && quota <= i64::MAX as u64, "invalid_input");
+                core.db.execute(
+                    "UPDATE repositories SET quota_bytes=? WHERE id=?",
+                    params![quota as i64, repo_id],
+                )?;
+            }
+            let head_op = if let Some(branch) = body.get("default_branch") {
+                ensure!(
+                    ["active", "archived"].contains(&repo.state.as_str()),
+                    "conflict"
+                );
+                let branch = branch.as_str().context("invalid_input")?;
+                let op = id();
+                operation_insert(core, &op, "set-head", repo_id, "waiting_for_sessions")?;
+                core.db.execute(
+                    "UPDATE operations SET artifact=? WHERE id=?",
+                    params![branch, op],
+                )?;
+                core.db.execute(
+                    "UPDATE repositories SET barrier='all' WHERE id=?",
+                    [repo_id],
+                )?;
+                result = 202;
+                Some(op)
+            } else {
+                None
+            };
+            core.db.execute(
+                "UPDATE repositories SET version=version+1 WHERE id=?",
+                [repo_id],
+            )?;
+            store::bump(&core.db)?;
+            store::audit(
+                &core.db,
+                actor,
+                "repository.update",
+                repo_id,
+                "completed",
+                request,
+                json!({"name":body.get("name"),"quota_bytes":body.get("quota_bytes")}),
+            )?;
+            json!({"id":repo_id,"version":repo.version+1,"operation_id":head_op})
+        }
+        (
+            "POST",
+            [
+                "v1",
+                "repositories",
+                repo_id,
+                action @ ("archive" | "unarchive" | "delete" | "restore"),
+            ],
+        ) => {
+            let repo = core.caller_access(caller, repo_id, true)?;
+            etag(headers, repo.version)?;
+            ensure!(repo.barrier.is_none(), "conflict");
+            let allowed = match *action {
+                "archive" => repo.state == "active",
+                "unarchive" => repo.state == "archived",
+                "delete" => ["active", "archived"].contains(&repo.state.as_str()),
+                "restore" => repo.state == "deleted",
+                _ => false,
+            };
+            ensure!(allowed, "conflict");
+            let op = id();
+            let barrier = if *action == "archive" {
+                "writes"
+            } else {
+                "all"
+            };
+            core.db.execute(
+                "UPDATE repositories SET barrier=?,version=version+1 WHERE id=?",
+                params![barrier, repo_id],
+            )?;
+            operation_insert(core, &op, action, repo_id, "waiting_for_sessions")?;
+            store::bump(&core.db)?;
+            store::audit(
+                &core.db,
+                actor,
+                &format!("repository.{action}"),
+                repo_id,
+                "intent",
+                &op,
+                json!({}),
+            )?;
+            result = 202;
+            json!({"operation_id":op,"status":"waiting_for_sessions","version":repo.version+1,"new_writes_blocked":true,"remaining_sessions":core.sessions.values().filter(|s|s.repo==*repo_id&&(*action!="archive"||s.write)).count()})
+        }
+        ("POST", ["v1", "emergency-denies"]) => {
+            admin(caller)?;
+            let kind = text(body, "target_type")?;
+            let target = text(body, "target_id")?;
+            let reason = text(body, "reason")?;
+            crate::label(reason).map_err(|_| anyhow::anyhow!("invalid_input"))?;
+            ensure!(
+                ["user", "key", "repository"].contains(&kind) && crate::valid_id(target),
+                "invalid_input"
+            );
+            let deny = id();
+            core.db.execute("INSERT INTO emergency_denies(id,target_type,target_id,reason,actor,created_at) VALUES(?,?,?,?,?,?)",params![deny,kind,target,reason,actor,now()])?;
+            store::bump(&core.db)?;
+            store::audit(
+                &core.db,
+                actor,
+                "emergency.deny",
+                target,
+                "completed",
+                request,
+                json!({"deny_id":deny,"target_type":kind,"reason":reason}),
+            )?;
+            json!({"id":deny,"enforcement":enforcement(core,|s|match kind{"user"=>s.user==target,"key"=>s.key==target,_=>s.repo==target})})
+        }
+        ("POST", ["v1", "emergency-denies", deny, "clear"]) => {
+            admin(caller)?;
+            ensure!(
+                core.db.execute(
+                    "UPDATE emergency_denies SET cleared_at=COALESCE(cleared_at,?) WHERE id=?",
+                    params![now(), deny]
+                )? > 0,
+                "not_found"
+            );
+            store::bump(&core.db)?;
+            store::audit(
+                &core.db,
+                actor,
+                "emergency.clear",
+                deny,
+                "completed",
+                request,
+                json!({}),
+            )?;
+            json!({"id":deny,"cleared":true})
+        }
+        ("POST", ["v1", "repositories", repo_id, "exports"]) => {
+            let repo = core.caller_access(caller, repo_id, true)?;
+            ensure!(
+                ["active", "archived"].contains(&repo.state.as_str()) && repo.barrier.is_none(),
+                "conflict"
+            );
+            git::capacity(
+                &core.cfg,
+                core.reserved(),
+                repo.measured_bytes.saturating_mul(3),
+            )?;
+            let op = id();
+            operation_insert(core, &op, "export", repo_id, "pending")?;
+            store::audit(
+                &core.db,
+                actor,
+                "export.create",
+                repo_id,
+                "intent",
+                &op,
+                json!({}),
+            )?;
+            result = 202;
+            json!({"operation_id":op})
+        }
+        ("POST", ["v1", "uploads"]) => {
+            admin(caller)?;
+            let output = crate::jobs::register(core, body)?;
+            store::audit(
+                &core.db,
+                actor,
+                "import.stage",
+                output["upload_id"].as_str().unwrap(),
+                "completed",
+                request,
+                json!({}),
+            )?;
+            result = 201;
+            output
+        }
+        ("POST", ["v1", "repositories", repo_id, "maintenance"]) => {
+            admin(caller)?;
+            let repo = core.caller_access(caller, repo_id, true)?;
+            ensure!(
+                ["active", "archived"].contains(&repo.state.as_str()) && repo.barrier.is_none(),
+                "conflict"
+            );
+            let mode = text(body, "mode")?;
+            ensure!(["check", "repack"].contains(&mode), "invalid_input");
+            let op = id();
+            operation_insert(
+                core,
+                &op,
+                &format!("maintenance-{mode}"),
+                repo_id,
+                "pending",
+            )?;
+            store::audit(
+                &core.db,
+                actor,
+                "maintenance.request",
+                repo_id,
+                "intent",
+                &op,
+                json!({"mode":mode}),
+            )?;
+            result = 202;
+            json!({"operation_id":op})
+        }
+        ("POST", ["v1", "imports"]) => {
+            result = 202;
+            crate::jobs::request_import(core, caller, body, request)?
+        }
+        _ => bail!("not_found"),
+    };
+    Ok(Reply(result, output))
+}
+pub fn operation_insert(core: &Core, op: &str, kind: &str, repo: &str, phase: &str) -> Result<()> {
+    let queued: i64 = core.db.query_row(
+        "SELECT count(*) FROM operations WHERE status IN('pending','running')",
+        [],
+        |r| r.get(0),
+    )?;
+    ensure!(queued < 256, "session admission limit");
+    core.db.execute("INSERT INTO operations(id,kind,repository_id,phase,status,created_at,updated_at) VALUES(?,?,?,?,'pending',?,?)",params![op,kind,repo,phase,now(),now()])?;
+    Ok(())
+}
+fn enforcement(core: &Core, affected: impl Fn(&crate::policy::Session) -> bool) -> Value {
+    let count = core
+        .sessions
+        .values()
+        .filter(|s| affected(s) && core.access(&s.key, &s.repo, s.write).is_err())
+        .count();
+    json!({"new_access_blocked":true,"all_affected_sessions_ended":count==0,"outstanding_sessions":count})
+}
+fn internal(
+    core: &mut Core,
+    kind: &str,
+    method: &str,
+    path: &str,
+    body: &Value,
+    peer: Peer,
+) -> Result<Reply> {
+    ensure!(method == "POST", "not_found");
+    let data = match (kind, path) {
+        ("lookup", "/lookup") => core.lookup(text(body, "public_key")?)?,
+        ("sessions", "/admit") => core.admit(
+            text(body, "key_id")?,
+            text(body, "repository_id")?,
+            boolean(body, "write", false)?,
+            peer.pid,
+            body.get("source_address").and_then(Value::as_str),
+        )?,
+        ("sessions", "/check") => core.check(text(body, "capability")?)?,
+        ("sessions", "/finish") => core.finish(text(body, "capability")?, text(body, "status")?)?,
+        ("sessions", "/post-receive") => crate::ssh::receive(core, body, true)?,
+        _ => bail!("not_found"),
+    };
+    Ok(Reply(200, data))
+}
+pub fn client(
+    socket: &Path,
+    method: &str,
+    path: &str,
+    token: Option<&str>,
+    body: &Value,
+    etag: Option<i64>,
+    idem: Option<&str>,
+) -> Result<(u16, Value)> {
+    client_with_timeout(
+        socket,
+        method,
+        path,
+        token,
+        body,
+        (etag, idem),
+        Duration::from_secs(10),
+    )
+}
+pub fn session_client(
+    socket: &Path,
+    path: &str,
+    body: &Value,
+    seconds: u64,
+) -> Result<(u16, Value)> {
+    client_with_timeout(
+        socket,
+        "POST",
+        path,
+        None,
+        body,
+        (None, None),
+        Duration::from_secs(seconds),
+    )
+}
+fn client_with_timeout(
+    socket: &Path,
+    method: &str,
+    path: &str,
+    token: Option<&str>,
+    body: &Value,
+    metadata: (Option<i64>, Option<&str>),
+    timeout: Duration,
+) -> Result<(u16, Value)> {
+    let (etag, idem) = metadata;
+    ensure!(
+        path.starts_with('/')
+            && !path.contains(['\n', '\r', ' '])
+            && ["GET", "POST", "PATCH", "PUT"].contains(&method),
+        "invalid client request"
+    );
+    let mut stream = UnixStream::connect(socket).context("service unavailable")?;
+    stream.set_read_timeout(Some(timeout))?;
+    stream.set_write_timeout(Some(Duration::from_secs(5)))?;
+    let data = serde_json::to_vec(body)?;
+    write!(
+        stream,
+        "{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n",
+        data.len()
+    )?;
+    if let Some(token) = token {
+        ensure!(!token.contains(['\n', '\r']), "invalid token");
+        write!(stream, "Authorization: Bearer {token}\r\n")?;
+    }
+    if let Some(v) = etag {
+        write!(stream, "If-Match: \"{v}\"\r\n")?;
+    }
+    if let Some(key) = idem {
+        ensure!(!key.contains(['\n', '\r']), "invalid idempotency key");
+        write!(stream, "Idempotency-Key: {key}\r\n")?;
+    }
+    write!(stream, "\r\n")?;
+    stream.write_all(&data)?;
+    let mut out = Vec::new();
+    stream.take(32 << 20).read_to_end(&mut out)?;
+    let boundary = out
+        .windows(4)
+        .position(|s| s == b"\r\n\r\n")
+        .context("invalid HTTP response")?;
+    let head = std::str::from_utf8(&out[..boundary])?;
+    let status = head
+        .split_whitespace()
+        .nth(1)
+        .context("missing status")?
+        .parse()?;
+    let data = &out[boundary + 4..];
+    let body = serde_json::from_slice(data).context("invalid JSON response")?;
+    Ok((status, body))
+}
