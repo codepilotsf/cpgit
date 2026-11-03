@@ -41,8 +41,10 @@ migration requirement. No original GitLab data was changed.
 
 The owner subsequently authorized public port 2222; it is externally verified and
 enabled at boot. See [the activation record](deployments/2026-11-03-public-activation.md).
-Permanent personal-key selection and production/client-remote migration still
-await direction. No Hub models have been inspected.
+The owner then approved their existing GitLab key for personal access; see the
+[enrollment record](deployments/2026-11-03-personal-key.md). Live repository
+provisioning/import and production/client-remote migration still await direction.
+No Hub models have been inspected.
 Numerical defaults remain configurable; the tested VM budget is established by
 measurement, not by the earlier proposed 2 GiB budget.
 

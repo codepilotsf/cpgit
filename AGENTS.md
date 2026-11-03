@@ -35,5 +35,8 @@ The approved active source is `sean-schertell/codepilot-website`. The owner
 explicitly excluded `codepilot/zia-mapper`; do not copy it again or add an import
 exception for it. Read `docs/rehearsals/2026-11-03-droplet.md` before target work.
 Read `docs/deployments/2026-11-03-public-activation.md` for current target state.
-Permanent personal-key selection and production/client-remote migration remain
+The owner approved enrolling the existing GitLab key `sean@Seans-MacBook-Air.local`
+for the regular `Sean Schertell` identity; signed external SSH authentication is
+verified. See `docs/deployments/2026-11-03-personal-key.md` before identity changes.
+Live repository provisioning/import and production/client-remote migration remain
 pending owner direction. Never print the private operator token.

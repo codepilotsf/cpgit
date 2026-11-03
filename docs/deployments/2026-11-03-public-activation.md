@@ -1,5 +1,9 @@
 # Public Git SSH activation, 3 November 2026
 
+Personal-key enrollment was subsequently authorized and verified; see the
+[enrollment record](2026-11-03-personal-key.md). This activation record describes
+the initial public-listener change.
+
 After reviewing the rehearsal results, the owner explicitly requested enabling
 port 2222 directly. The existing tested installation now accepts public IPv4
 connections at `git.codepilot.com:2222` (`64.23.175.187`). No application code or

@@ -71,9 +71,11 @@ The standalone implementation and disposable checks pass locally. A separate
 loopback rehearsal on `git.codepilot.com` passed the real OS-account and resource
 boundaries and a 406 MB active-source import/clone/export on 1 GiB RAM. The owner
 then authorized public Git SSH at `git.codepilot.com:2222`, now externally verified
-and enabled at boot. Personal-key enrollment and production migration remain
-pending. See the [target report](docs/rehearsals/2026-11-03-droplet.md) and
-[activation record](docs/deployments/2026-11-03-public-activation.md).
+and enabled at boot. The owner's personal key is enrolled and signed external
+SSH login is verified. Live repository provisioning/import and production
+migration remain pending. See the [target report](docs/rehearsals/2026-11-03-droplet.md),
+[activation record](docs/deployments/2026-11-03-public-activation.md) and
+[personal access record](docs/deployments/2026-11-03-personal-key.md).
 
 Hub integration remains a later adapter; no Hub endpoint or model is assumed.
 

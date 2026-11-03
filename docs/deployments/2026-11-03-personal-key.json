@@ -1,0 +1,16 @@
+{
+  "verified_at": "2026-11-03T04:03:04.264527+00:00",
+  "endpoint": "git.codepilot.com:2222",
+  "user_display_name": "Sean Schertell",
+  "user_id": "c94936e2-45e5-4b96-b6a9-16b69c5aa12c",
+  "key_id": "f1858c75-90b0-4d92-a5d8-853af7929006",
+  "label": "sean@Seans-MacBook-Air.local",
+  "fingerprint": "SHA256:6rvB7PR6k48XH7JE1e2D06dg4gDpHw/GQ1I08j5h0nQ",
+  "gitlab_key_id": 28,
+  "external_signed_ssh_authentication": true,
+  "restricted_shell_command_rejected": true,
+  "root_login_rejected_with_same_key": true,
+  "ungranted_repository_access_rejected": true,
+  "service_admin": false,
+  "repository_memberships": 0
+}

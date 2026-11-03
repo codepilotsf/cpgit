@@ -71,8 +71,11 @@ object sizes before creating/sending an artifact.
 Public port 2222 was subsequently authorized, enabled at boot, and verified from
 outside the droplet, including host-identity parity and unauthenticated access
 denial. See [the activation record](deployments/2026-11-03-public-activation.md).
-Permanent personal-key enrollment, production migration and client-remote changes
-remain separate from this loopback rehearsal. No complete
+The owner-approved personal key subsequently passed signed external SSH login,
+restricted-command/root-login rejection and denial of ungranted repository access;
+see [the enrollment record](deployments/2026-11-03-personal-key.md). Live repository
+provisioning/import, production migration and client-remote changes remain pending.
+No complete
 all-project migration report, nonempty SHA-256 target rehearsal, or Hub adapter has
 been delivered. The approved source for this rehearsal was only codepilot-website.
 Local tests continue to cover empty SHA-256 portability and ordinary SHA-1 history.
