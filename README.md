@@ -74,7 +74,9 @@ then authorized public Git SSH at `git.codepilot.com:2222`, now externally verif
 and enabled at boot. The owner's personal key is enrolled and signed external
 SSH login is verified. The initial `cpgit` copy passed external clone/push/export
 with the owner's repository-admin access. During early development, this project's
-development home remains GitLab; ongoing CP Git testing will use other projects.
+development home remains GitLab. Ongoing CP Git testing uses a separate
+[Gestalt Haus test checkout](docs/deployments/2026-11-03-gestalt-haus-test.md)
+with verified clone, push/pull and export.
 The existing CP Git copy is retained as a verified snapshot without automatic
 synchronization. See the [live repository record](docs/deployments/2026-11-03-cpgit-import.md),
 [target report](docs/rehearsals/2026-11-03-droplet.md),

@@ -73,6 +73,6 @@ The existing checkout's `origin` and `main` upstream already point there and wer
 left unchanged. Normal development delivery continues to GitLab only. The CP Git
 copy is retained at the last verified delivery commit `af551711198f1b59ab74ee2cc71b0dce34bd8eb7`;
 it will not receive ongoing development pushes or automatic synchronization.
-Other projects will be used for CP Git testing, with the next project awaiting
-selection. No repository lifecycle, data, key or permission was changed by this
-hosting decision.
+The owner later selected [Gestalt Haus](2026-11-03-gestalt-haus-test.md) for ongoing
+CP Git testing. No repository lifecycle, data, key or permission was changed by
+this hosting decision.

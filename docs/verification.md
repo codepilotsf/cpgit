@@ -79,6 +79,14 @@ and integrity checks, a new commit pushed/deleted on a disposable branch, confir
 ref-update audit and a verified self-contained export. See
 [the live import record](deployments/2026-11-03-cpgit-import.md).
 Other imports, primary cutover and client-remote changes remain pending.
+
+The selected ongoing Gestalt Haus test copy is also ready. After publishing its
+seven original local commits, one documentation fix and a concurrent skill update,
+original Kirin/GitLab main and CP Git/test-checkout main match `db221df`. Personal-key
+clone, ordinary push/pull, disposable ref creation/deletion, native integrity,
+confirmed ref-update audit and the final self-contained export all pass. Original
+checkout remotes are preserved. See [the test record](deployments/2026-11-03-gestalt-haus-test.md).
+
 No complete
 all-project migration report, nonempty SHA-256 target rehearsal, or Hub adapter has
 been delivered. The approved source for this rehearsal was only codepilot-website.

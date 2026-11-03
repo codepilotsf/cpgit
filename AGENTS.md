@@ -31,7 +31,7 @@ the owner explicitly authorized public Git SSH on port 2222. The listener is
 active on IPv4 and both units are enabled at boot; administrative SSH on 22
 remains separate. Management stays Unix-socket-only. Do not run the disposable
 deployment/failure tests or rehearsal installer against this activated service.
-The approved active source is `sean-schertell/codepilot-website`. The owner
+The approved memory-rehearsal source was `sean-schertell/codepilot-website`. The owner
 explicitly excluded `codepilot/zia-mapper`; do not copy it again or add an import
 exception for it. Read `docs/rehearsals/2026-11-03-droplet.md` before target work.
 Read `docs/deployments/2026-11-03-public-activation.md` for current target state.
@@ -47,6 +47,13 @@ development and use other projects for ongoing CP Git testing. Keep this checkou
 GitLab `origin` and upstream unchanged; deliver normal cpgit development commits to
 GitLab only. Retain the existing CP Git copy as the previously verified snapshot;
 do not keep pushing development changes to it or delete it without direction.
-The next test project is awaiting selection. Other live imports, primary-repository
-cutover and client-remote changes remain pending owner direction. Do not install
-automatic mirroring. Never print the private operator token.
+The owner selected `sean-schertell/gestalt-haus` for ongoing CP Git testing and
+authorized resolving its unpublished commits. Original Kirin and GitLab main now
+match the CP Git test copy at `db221dfd07c81a985923d8279a34d152eafed77c`.
+Use `/home/sean/Projects/gestalt-haus-cpgit-test` for CP Git testing; its origin is
+repository `a58fbd38-9fa8-442b-b9cf-162ef69bb1cb` on port 2222. Sean has
+repository-admin membership. The original `/home/sean/Projects/gestalt-haus`
+checkout retains its GitLab origin. Read `docs/deployments/2026-11-03-gestalt-haus-test.md`.
+Other imports, production cutover and existing-client remote changes remain
+pending owner direction. Do not install automatic mirroring or deploy the website.
+Never print the private operator token.

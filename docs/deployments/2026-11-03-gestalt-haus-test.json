@@ -1,0 +1,75 @@
+{
+  "source": "sean-schertell/gestalt-haus",
+  "source_main": "68aa00876cf2aceb27ef6f59e260b2dfe3b32609",
+  "initial_refs": {
+    "refs/heads/main": "68aa00876cf2aceb27ef6f59e260b2dfe3b32609"
+  },
+  "final_refs": {
+    "refs/heads/main": "db221dfd07c81a985923d8279a34d152eafed77c"
+  },
+  "synchronized_main": "db221dfd07c81a985923d8279a34d152eafed77c",
+  "default_branch": "main",
+  "bundle_sha256": "395376b6e7ccc0fa5fc8f71456849a9090ba2aa9e93fb218bb83c4f256e5e534",
+  "bundle_bytes": 58734968,
+  "inventory": {
+    "object_count": 298,
+    "largest_blob_bytes": 8280623,
+    "reachable_uncompressed_bytes": 59830893,
+    "supported_refs": 1,
+    "excluded_refs": [],
+    "default_branch": "main"
+  },
+  "test_checkout": "/home/sean/Projects/gestalt-haus-cpgit-test",
+  "started_at": "2026-11-03T16:57:05.723002+00:00",
+  "checks": [
+    "fresh external personal-key clone, exact source refs/default branch and full integrity",
+    "new verification commit pushed and temporary branch removed; normal pull/push works and test checkout has no unpublished commits",
+    "latest concurrent skill commit reviewed and fast-forwarded; original checkout, GitLab, CP Git and test checkout have matching main without unpublished commits",
+    "final self-contained export verifies with latest source main/default-branch parity",
+    "original Gestalt Haus files/remotes preserved; separate test checkout uses CP Git as origin",
+    "disposable branch creation/deletion and latest main update recorded as confirmed ref-update audit events",
+    "plain git pull/push in permanent test checkout uses its own pinned-host metadata and succeeds without temporary environment overrides"
+  ],
+  "operation_id": "040dd6f3-bd43-4b02-ac28-4c76895f5104",
+  "repository_id": "a58fbd38-9fa8-442b-b9cf-162ef69bb1cb",
+  "state": "active",
+  "owner_user_id": "c94936e2-45e5-4b96-b6a9-16b69c5aa12c",
+  "owner_role": "admin",
+  "preserved_operator_membership": true,
+  "ssh_url": "ssh://git@git.codepilot.com:2222/repos/a58fbd38-9fa8-442b-b9cf-162ef69bb1cb.git",
+  "smoke_branch": "verification/import-8975557acf91",
+  "smoke_commit": "833ed2ad7865de28739b7d4a590ec4acc4b30937",
+  "initial_export_id": "d9096101-dbb2-4f98-aaf1-ea085fb3df3f",
+  "export_id": "10d45339-d8b2-43d8-9cdd-c3bf6e5165a1",
+  "verified_at": "2026-11-03T17:00:44.253017+00:00",
+  "confirmed_ref_update_audit_ids": [
+    296,
+    302,
+    314
+  ],
+  "service_ready": true,
+  "free_data_bytes": 17799774208,
+  "gitlab_reconciliation": {
+    "previous_gitlab_main": "6601d165b5eb03e31d6080601194038fc9bf0ddb",
+    "synchronized_main": "db221dfd07c81a985923d8279a34d152eafed77c",
+    "published_preexisting_commits": [
+      "0c239a8661b87c5536470d40391c2a16dd822636",
+      "c1084b8950d4c441ea77562393f983dab594ba57",
+      "72aa78581ef9b54aabc7e5b816a49de4cdc659e4",
+      "f2392fb884f4d19afef25e90c52cc06e6a7a11fa",
+      "41f0bbd4d3e9266f263fa134f3a199ebbc534a1b",
+      "228b16442e0338806e4790527f629905ced45b93",
+      "374f096a4825f614a7e88e23e37957b49e73a552"
+    ],
+    "documentation_fix_commit": "68aa00876cf2aceb27ef6f59e260b2dfe3b32609",
+    "additional_concurrent_skill_commit": "db221dfd07c81a985923d8279a34d152eafed77c",
+    "guidance_only": true,
+    "shared_files_verified": 26,
+    "shared_source_revision": "6e36e37647a73b35fe4c8ba0153c67144cd9655a",
+    "relative_documentation_links_verified": true,
+    "gitlab_branch_now_synchronized": true,
+    "working_tree_clean": true
+  },
+  "checkout_host_key_pinned": true,
+  "plain_git_pull_push_verified": true
+}
