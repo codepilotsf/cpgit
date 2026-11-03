@@ -69,9 +69,11 @@ recover a lost disk or undo a force-push.
 
 The standalone implementation and disposable checks pass locally. A separate
 loopback rehearsal on `git.codepilot.com` passed the real OS-account and resource
-boundaries and a 406 MB active-source import/clone/export on 1 GiB RAM. Public
-activation and production cutover are still separate steps. See the
-[target report](docs/rehearsals/2026-11-03-droplet.md).
+boundaries and a 406 MB active-source import/clone/export on 1 GiB RAM. The owner
+then authorized public Git SSH at `git.codepilot.com:2222`, now externally verified
+and enabled at boot. Personal-key enrollment and production migration remain
+pending. See the [target report](docs/rehearsals/2026-11-03-droplet.md) and
+[activation record](docs/deployments/2026-11-03-public-activation.md).
 
 Hub integration remains a later adapter; no Hub endpoint or model is assumed.
 

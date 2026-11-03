@@ -24,12 +24,16 @@ standalone plan and its proposed defaults. Hub integration is a separate phase.
 Use only the runtime-discovered global Impeccable installation if a future UI task
 needs it; do not install or copy it into this repository.
 
-## Authorized rehearsal context
+## Authorized target context
 
-`git.codepilot.com` is the owner-supplied rehearsal droplet. Its dedicated Git
-listener is loopback-only on 2222; administrative SSH on 22 remains separate.
+`git.codepilot.com` is the owner-supplied droplet. After the isolated rehearsal,
+the owner explicitly authorized public Git SSH on port 2222. The listener is
+active on IPv4 and both units are enabled at boot; administrative SSH on 22
+remains separate. Management stays Unix-socket-only. Do not run the disposable
+deployment/failure tests or rehearsal installer against this activated service.
 The approved active source is `sean-schertell/codepilot-website`. The owner
 explicitly excluded `codepilot/zia-mapper`; do not copy it again or add an import
 exception for it. Read `docs/rehearsals/2026-11-03-droplet.md` before target work.
-Public activation and production/client-remote migration still need their own
-go-ahead under the supplied plan. Never print the private operator token.
+Read `docs/deployments/2026-11-03-public-activation.md` for current target state.
+Permanent personal-key selection and production/client-remote migration remain
+pending owner direction. Never print the private operator token.

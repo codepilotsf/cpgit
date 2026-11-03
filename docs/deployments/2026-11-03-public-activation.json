@@ -1,0 +1,13 @@
+{
+  "verified_at": "2026-11-03T03:55:24.805804+00:00",
+  "endpoint": "git.codepilot.com:2222",
+  "ipv4": "64.23.175.187",
+  "host_key_fingerprint": "SHA256:C2f3kxwmA813mCFBPjugOwEqNcQr0f/CUO48wxRJuWs",
+  "external_handshake": true,
+  "host_key_matches_trusted_operator_connection": true,
+  "checks": [
+    "git rejected without an enrolled key",
+    "root rejected without an enrolled key"
+  ],
+  "operator_ssh_port_22_works": true
+}

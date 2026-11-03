@@ -2,7 +2,9 @@
 
 These are operator instructions. The authorized loopback installation on
 `git.codepilot.com` is recorded in [the rehearsal report](rehearsals/2026-11-03-droplet.md).
-Public activation and production/client-remote migration are separate steps.
+The subsequent owner-authorized public listener is recorded in
+[the activation record](deployments/2026-11-03-public-activation.md).
+Production/client-remote migration is still a separate step.
 
 ## Installation and bootstrap
 
