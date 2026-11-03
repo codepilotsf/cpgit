@@ -63,8 +63,9 @@ git@git.example.com:cpgit.git
 
 The second form is equivalent SSH shorthand. Creation/import accepts an optional
 `clone_name`; otherwise the service derives one from the display name. Names stay
-reserved through renames, archive and delete. Internal storage still uses immutable
-UUIDs, and existing `/repos/UUID.git` URLs continue to work. Port 22 is omitted;
+reserved through archive and delete. Explicitly changing a clone name retires
+its previous named address; changing only the display name keeps the URL. Internal
+storage still uses immutable UUIDs, and existing `/repos/UUID.git` URLs continue to work. Port 22 is omitted;
 other configured ports remain explicit. The
 [shared SSH configuration](docs/operations.md#shared-ssh-on-port-22) prepares port
 22 for both Git and administration. The live droplet still uses its previously

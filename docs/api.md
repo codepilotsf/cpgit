@@ -29,7 +29,7 @@ regular, private, and owned by the operator. `status`, `stage`, `download`, `ini
 | `POST /v1/repositories` | Admin: `name`, optional `clone_name`, `default_branch`, `object_format` (`sha1`/`sha256`), `quota_bytes`; idempotency key required. |
 | `GET /v1/repositories?after=ID&include_deleted=true` | Authorized metadata, at most 100 scanned records; follow `next_after` even if a filtered page is empty. |
 | `GET /v1/repositories/ID` | Authorized metadata, lifecycle, admission barrier, quota/measurement, version, stable `clone_name` and `ssh_url`. |
-| `PATCH /v1/repositories/ID` | Admin role: optional `name`, `default_branch`; service admin only for `quota_bytes`. Expected version required. Default-branch changes return an operation and block admissions until coordinated. |
+| `PATCH /v1/repositories/ID` | Admin role: optional `name`, `clone_name`, `default_branch`; service admin only for `quota_bytes`. Expected version required. Default-branch changes return an operation and block admissions until coordinated. |
 | `GET /v1/repositories/ID/memberships` | Repository/service admin. |
 | `PUT /v1/repositories/ID/memberships` | Atomic `memberships: [{user_id, role}]` replacement; expected version. Roles: `reader`, `writer`, `admin`. No grant means deny. |
 | `POST /v1/repositories/ID/archive` | Active → archived, drains writes. |
@@ -91,9 +91,12 @@ If omitted, the service converts the display name to lowercase ASCII words joine
 by hyphens, truncates the base to 64 characters, and uses `repository` when no ASCII
 word remains. Collisions get `-2`, `-3`, etc. This also applies to new imports.
 
-Clone names cannot be patched or reused, including after delete or failed
-provisioning. Changing `name` updates only the display name. The immutable UUID
-remains the management identifier and storage identity. Both `/NAME.git` and the
+Repository admins may PATCH `clone_name` with the expected version for an active
+or archived repository. The change immediately retires the previous named route;
+it remains reserved to this repository and is never reassigned. A repository may
+explicitly select its own retired name again. Deleted and failed repositories
+retain their reservations. Changing `name` updates only the display name. The
+immutable UUID remains the management identifier and storage identity. Both `/NAME.git` and the
 legacy `/repos/UUID.git` SSH route resolve through current permissions and lifecycle
 checks. Git's `git@HOST:NAME.git` shorthand also works; its colon separates the
 host from the path and implies the default SSH port unless client configuration
@@ -103,7 +106,15 @@ Upgrading a version-1 database assigns names to all retained repositories in
 `created_at,id` order, including archived/deleted/error records, and audits each
 assignment. The migration is atomic and does not move storage, update remotes or
 change grants. Inspect the returned names after upgrade rather than assuming a
-particular duplicate display name won the unsuffixed route.
+particular duplicate display name won the unsuffixed route. Schema 3 adds active
+route selection and retired-name reservations, preserving schema-2 names.
+
+A service-admin bridge may supply `acting_user_id` on a name/clone-name PATCH.
+This restricts that edit to the selected enabled user's current repository-admin
+role and emergency-deny policy, checked in the mutation transaction. It cannot
+accompany quota/branch changes and is rejected from non-service-admin callers.
+Successful audit records identify the selected actor. A caller without this
+context retains its own existing authorization.
 
 ## Portable artifacts
 

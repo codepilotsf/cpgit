@@ -534,7 +534,13 @@ fn mutate(
             "object_format",
             "quota_bytes",
         ],
-        ("PATCH", ["v1", "repositories", _]) => &["name", "default_branch", "quota_bytes"],
+        ("PATCH", ["v1", "repositories", _]) => &[
+            "name",
+            "clone_name",
+            "default_branch",
+            "quota_bytes",
+            "acting_user_id",
+        ],
         ("PUT", ["v1", "repositories", _, "memberships"]) => &["memberships"],
         ("POST", ["v1", "emergency-denies"]) => &["target_type", "target_id", "reason"],
         ("POST", ["v1", "uploads"]) => &["upload_id", "manifest"],
@@ -870,6 +876,46 @@ fn mutate(
             let repo = core.caller_access(caller, repo_id, true)?;
             etag(headers, repo.version)?;
             ensure!(repo.barrier.is_none(), "conflict");
+            let update_actor = if let Some(user) = body.get("acting_user_id") {
+                admin(caller)?;
+                ensure!(
+                    body.as_object()
+                        .is_some_and(|fields| fields.keys().all(|key| [
+                            "name",
+                            "clone_name",
+                            "acting_user_id"
+                        ]
+                        .contains(&key.as_str()))),
+                    "invalid_input"
+                );
+                let user = user.as_str().context("invalid_input")?;
+                ensure!(crate::valid_id(user), "invalid_input");
+                let delegated = Caller {
+                    user_id: user.into(),
+                    token_id: caller.token_id.clone(),
+                    admin: false,
+                    scopes: vec!["manage".into()],
+                    repositories: vec![(*repo_id).into()],
+                };
+                // Runs inside the same management transaction as the mutation:
+                // enabled state, membership and emergency denies cannot race it.
+                core.caller_access(&delegated, repo_id, true)?;
+                user
+            } else {
+                actor
+            };
+            let previous_clone_name = store::clone_name(&core.db, repo_id)?;
+            if let Some(name) = body.get("clone_name") {
+                ensure!(
+                    ["active", "archived"].contains(&repo.state.as_str()),
+                    "conflict"
+                );
+                store::rename_clone_name(
+                    &core.db,
+                    repo_id,
+                    name.as_str().context("invalid_input")?,
+                )?;
+            }
             if let Some(name) = body.get("name") {
                 let name = name.as_str().context("invalid_input")?;
                 crate::label(name).map_err(|_| anyhow::anyhow!("invalid_input"))?;
@@ -915,12 +961,12 @@ fn mutate(
             store::bump(&core.db)?;
             store::audit(
                 &core.db,
-                actor,
+                update_actor,
                 "repository.update",
                 repo_id,
                 "completed",
                 request,
-                json!({"name":body.get("name"),"quota_bytes":body.get("quota_bytes")}),
+                json!({"name":body.get("name"),"quota_bytes":body.get("quota_bytes"),"clone_name":body.get("clone_name"),"previous_clone_name":previous_clone_name}),
             )?;
             json!({"id":repo_id,"version":repo.version+1,"operation_id":head_op})
         }

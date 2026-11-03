@@ -42,7 +42,7 @@ pub fn open(cfg: &Config) -> Result<Connection> {
     let version: i64 = db.query_row("SELECT max(version) FROM schema_migrations", [], |r| {
         r.get(0)
     })?;
-    ensure!((1..=2).contains(&version), "unsupported schema version");
+    ensure!((1..=3).contains(&version), "unsupported schema version");
     if version == 1 {
         let tx = db.transaction()?;
         tx.execute_batch(
@@ -68,6 +68,29 @@ pub fn open(cfg: &Config) -> Result<Connection> {
             )?;
         }
         tx.execute("INSERT INTO schema_migrations VALUES(2,?)", [now()])?;
+        tx.commit()?;
+    }
+    if version <= 2 {
+        let tx = db.transaction()?;
+        tx.execute_batch(
+            "CREATE TABLE repository_routes_v3(name TEXT PRIMARY KEY NOT NULL, repository_id TEXT NOT NULL REFERENCES repositories(id), active INTEGER NOT NULL DEFAULT 1 CHECK(active IN(0,1)));
+             INSERT INTO repository_routes_v3(name,repository_id) SELECT name,repository_id FROM repository_routes;
+             DROP TABLE repository_routes;
+             ALTER TABLE repository_routes_v3 RENAME TO repository_routes;
+             CREATE UNIQUE INDEX repository_current_route ON repository_routes(repository_id) WHERE active=1;
+             CREATE TRIGGER route_no_update BEFORE UPDATE OF name,repository_id ON repository_routes BEGIN SELECT RAISE(ABORT,'clone name ownership is immutable'); END;
+             CREATE TRIGGER route_no_delete BEFORE DELETE ON repository_routes BEGIN SELECT RAISE(ABORT,'clone names remain reserved'); END;",
+        )?;
+        audit(
+            &tx,
+            "service",
+            "service.schema_migration",
+            "service",
+            "completed",
+            &id(),
+            json!({"schema_version":3}),
+        )?;
+        tx.execute("INSERT INTO schema_migrations VALUES(3,?)", [now()])?;
         tx.commit()?;
     }
     Ok(db)
@@ -124,10 +147,37 @@ pub fn reserve_clone_name(
 
 pub fn clone_name(db: &Connection, repo: &str) -> Result<String> {
     Ok(db.query_row(
-        "SELECT name FROM repository_routes WHERE repository_id=?",
+        "SELECT name FROM repository_routes WHERE repository_id=? AND active=1",
         [repo],
         |r| r.get(0),
     )?)
+}
+
+/// Caller must hold the management transaction. Old names remain reserved but
+/// stop resolving as soon as the rename commits.
+pub fn rename_clone_name(db: &Connection, repo: &str, name: &str) -> Result<()> {
+    ensure!(valid_clone_name(name), "invalid_input");
+    let owner = db
+        .query_row(
+            "SELECT repository_id FROM repository_routes WHERE name=?",
+            [name],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?;
+    ensure!(owner.as_deref().is_none_or(|id| id == repo), "conflict");
+    db.execute(
+        "UPDATE repository_routes SET active=0 WHERE repository_id=? AND active=1",
+        [repo],
+    )?;
+    if owner.is_some() {
+        db.execute("UPDATE repository_routes SET active=1 WHERE name=?", [name])?;
+    } else {
+        db.execute(
+            "INSERT INTO repository_routes(name,repository_id) VALUES(?,?)",
+            params![name, repo],
+        )?;
+    }
+    Ok(())
 }
 pub fn bootstrap(cfg: &Config) -> Result<Value> {
     cfg.prepare()?;

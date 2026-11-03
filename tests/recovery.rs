@@ -45,7 +45,7 @@ fn friendly_route_migration_is_atomic_deterministic_and_retains_storage() {
     // Recreate the exact version-1 shape, including a deleted name collision.
     core.db
         .execute_batch(
-            "DROP TABLE repository_routes; DELETE FROM schema_migrations WHERE version=2;",
+            "DROP TABLE repository_routes; DELETE FROM schema_migrations WHERE version>=2;",
         )
         .unwrap();
     core.db

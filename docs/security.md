@@ -63,8 +63,10 @@ and directory fsync, durable operation intents and restart reconciliation. Known
 incomplete stages can be retried; unknown directories stay inaccessible and are
 reported as quarantined in audit, without being adopted, moved or deleted.
 
-Clone names are unique, immutable policy records. Display-name changes do not
-change them, and archive/delete retain their reservation. New imports reserve a
+Clone-name ownership is unique and immutable. A versioned repository-admin edit
+may select a new active name, retiring the old route while retaining its reserved
+ownership. Display-name changes do not change the route; archive/delete retain
+all reservations. New imports reserve a
 new name without inheriting the source identity or permissions. The version-2
 schema migration assigns names to all retained repositories in one audited
 transaction; a failure rolls back the names and migration version together.

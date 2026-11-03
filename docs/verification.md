@@ -129,3 +129,26 @@ access, host-key handling, PAM/session cgroups, combined worker/daemon resource
 limits and external port-22 clone/push remain target deployment checks described
 in [operations](operations.md#shared-ssh-on-port-22). Earlier dedicated-listener
 target evidence does not cover those new boundaries.
+
+## Editable clone names and Hub actor context
+
+The follow-up owner direction retires a previous named route on explicit rename.
+Schema 3 preserves each name's ownership while selecting one active route.
+Current repository admins can rename with an expected version; display-only
+changes keep the route. The required `mise exec -- bash scripts/check` passes
+for the final candidate, including a real native SSH rename, denial of the retired
+route, preserved UUID access, collision/stale-edit rejection and both storage
+exhaustion scenarios. The optimized release build also passes.
+
+The native integration covers privileged bridge edits on behalf of a regular
+repository admin. Writer, disabled-user and emergency-denied actors are refused
+inside the mutation transaction; a regular repository admin cannot use the
+service-admin-only delegation field. Success uses the selected actor in audit.
+The existing permission and lifecycle scenarios still pass after route retirement.
+
+Hub integration work now exists in its separate repository. At this record's
+creation the Git binary, bridge and shared port-22 candidate remain unapplied on
+the live target. A read-only native `sshd -t`/`-T` comparison of the proposed
+Git-only Match rules against the actual target configuration passes and preserves
+every effective root and cpgit-bridge setting. This is configuration evidence,
+not deployment or shared-worker-cgroup acceptance.
