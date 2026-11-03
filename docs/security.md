@@ -14,7 +14,9 @@ account's login shell. It accepts exactly `-c 'gitsvc-session KEY_UUID'`, reads 
 fixed `/etc/gitsvc/config.toml`, and invokes the dispatcher directly. No shell
 tokenizer interprets `SSH_ORIGINAL_COMMAND`. Only canonical upload/receive-pack
 commands and immutable routes are accepted. Native Git receives an argument
-vector and a clean environment; Git protocol v2 has one allowlisted value.
+vector and a clean environment; its ownership exception is restricted to the
+authorized, immutable repository path. Packing threads and cache sizes are
+explicitly bounded and configurable; Git protocol v2 has one allowlisted value.
 
 OpenSSH must have `AuthorizedKeysFile none`, the fixed lookup command and its
 separate account, and no competing `ForceCommand`. Authentication-only SSH prints
@@ -29,7 +31,11 @@ Admission records durable intent and issues a 256-bit capability stored only in
 the daemon's memory and the trusted worker/hook environment. It is bound to the
 daemon boot, key, user, repository and operation. Workers do not open SQLite.
 The receive hook rechecks committed policy before updates, examines quarantine
-objects through native plumbing, then records requested refs durably. Post-receive
+objects through native plumbing, then records requested refs durably. For the
+separate policy UID to inspect native Git's initially private quarantine, the hook
+opens only the canonical incoming directory without following symlinks, checks
+its owner/data group, and grants that group read/traverse. It grants no access to
+policy storage. Post-receive
 records only Git-confirmed successful refs. Protocol stdout belongs to Git.
 
 Wrappers check policy every 250 ms, and fail closed if a check fails or times out.

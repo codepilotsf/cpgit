@@ -74,6 +74,14 @@ pub fn command(cfg: &Config) -> Command {
         "receive.fsckObjects=true".into(),
         "transfer.fsckObjects=true".into(),
         "protocol.allow=never".into(),
+        format!("pack.threads={}", cfg.git_pack_threads),
+        format!("pack.windowMemory={}", cfg.git_pack_window_memory_bytes),
+        format!("pack.deltaCacheSize={}", cfg.git_delta_cache_bytes),
+        format!(
+            "core.deltaBaseCacheLimit={}",
+            cfg.git_delta_base_cache_bytes
+        ),
+        format!("core.bigFileThreshold={}", cfg.git_big_file_threshold_bytes),
         format!("receive.maxInputSize={}", cfg.max_receive_pack_bytes),
     ] {
         cmd.arg("-c").arg(setting);

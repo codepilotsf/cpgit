@@ -24,17 +24,25 @@ material problems, and missing information rather than individual plan steps.
   WAL-reset fix (3.51.3 or later), rather than link this system copy.
   See <https://sqlite.org/releaselog/3_51_3.html>.
 
-## Boundaries and unresolved deployment inputs
+## Initial boundaries and subsequent target authorization
 
-This is local implementation authorization, not deployment or migration approval.
-No production machine, repositories, credentials, DNS, or remotes will be changed.
-No Hub models have been inspected. No source migration access has been requested.
+The initial build authorized local implementation, not deployment or migration.
+The owner subsequently provided the new `git.codepilot.com` droplet for rehearsal
+and directed work to continue on its existing 1 GiB RAM. Root SSH access works.
+Distinct identities, a physically reserved bounded filesystem, real resource
+failures and the approved active-source round trip have now been tested there.
+See [the dated target record](rehearsals/2026-11-03-droplet.md) for exact results,
+limits, fixes and remaining activation scope.
 
-The development root filesystem is shared. A dedicated bounded volume/project
-quota, service OS identities, public hostname/port, and deployment resource budget
-have not been selected or verified. Production writes must await that decision.
-Application reservations and receive checks cannot substitute for a hard disk
-boundary. Numerical limits from the plan remain configurable starting defaults.
+The approved source is `sean-schertell/codepilot-website`. The owner explicitly
+excluded the dead `codepilot/zia-mapper` project after fresh inspection contradicted
+its older object-size inventory. It must not be treated as a target sizing or
+migration requirement. No original GitLab data was changed.
+
+Public activation, permanent personal-key enrollment and production/client-remote
+migration still await their own direction. No Hub models have been inspected.
+Numerical defaults remain configurable; the tested VM budget is established by
+measurement, not by the earlier proposed 2 GiB budget.
 
 The daemon owns SQLite and policy. Management, key lookup, and Git sessions use
 separate Unix sockets with peer-UID checks. Worker processes never open SQLite.

@@ -1,7 +1,8 @@
 # Operator runbooks
 
-These are installation/rehearsal instructions, not a deployment record. No target
-host, public endpoint, production credentials or source migration has been changed.
+These are operator instructions. The authorized loopback installation on
+`git.codepilot.com` is recorded in [the rehearsal report](rehearsals/2026-11-03-droplet.md).
+Public activation and production/client-remote migration are separate steps.
 
 ## Installation and bootstrap
 
@@ -16,7 +17,7 @@ host, public endpoint, production credentials or source migration has been chang
    separate `gitdata` and `gitlookup` groups. The daemon belongs to both groups;
    `git` belongs to `gitdata`; `gitlookup` must not belong to `gitdata`. Substitute
    the actual numeric IDs in the configuration. Keep the Git account free of
-   general local logins. Verify distribution-specific account-lock behavior with
+   general local logins and a root-owned, read-only home. Verify distribution-specific account-lock behavior with
    real public-key authentication; do not enable password login as a workaround.
 4. Install a root-owned, non-group-writable binary at `/usr/local/bin/gitsvc` and
    a root-owned symlink `/usr/local/libexec/gitsvc-login` pointing to it. Set the
@@ -33,14 +34,18 @@ host, public endpoint, production credentials or source migration has been chang
    intended owner of the new hook directory. Its only entries are symlinks named
    `pre-receive` and `post-receive` to the installed binary. The Git account must
    not own or write the hook directory or its ancestors. Do not copy source hooks.
-7. As `gitctl`, deliberately run `gitsvc init` to initialize policy and obtain the
+7. Before first bootstrap, root must create `/run/gitsvc` with daemon ownership,
+   group `gitdata` and mode `0711`; systemd creates it on later service starts.
+   As `gitctl`, deliberately run `gitsvc init` to initialize policy and obtain the
    one-time operator token. Store only that token in a mode-0600 file outside the
    checkout. The command refuses an existing user store. Treat terminal output as
    a secret. No bootstrap credentials are shipped or pre-created by this repo.
 8. Install the dedicated [daemon](../packaging/systemd/gitsvc.service) and
    [SSH](../packaging/systemd/gitsvc-ssh.service) units after adapting them to the
    host. The templates propose 512 MiB daemon and 1536 MiB SSH-worker cgroup limits;
-   these are sizing hypotheses, not a passed largest-repository rehearsal. Both
+   these are ceilings, not reserved RAM or minimum host requirements. The tested
+   1 GiB profile uses a shared 640 MiB cgroup and smaller child ceilings, as recorded
+   in the target report. Both
    units kill their complete cgroups when stopped. Keep operator SSH separate.
 9. Provision persistent root-only SSH host keys in `ssh-host-keys/` without
    exposing them to Git workers or including them in repository exports. Adapt
@@ -119,6 +124,11 @@ format, blob/object limits, LFS requirements, quota, filesystem health and headr
 Imports never overwrite an existing repository. Partially initialized storage is
 inaccessible. Publication after rename/before SQL completion reconciles on restart.
 Unknown directories are reported as quarantined through audit and remain untouched.
+
+Measure source objects with `scripts/prepare-rehearsal-bundle.py` before sending
+an artifact. An old repository-size inventory does not establish its largest
+uncompressed blob. Keep the normal blob policy unless the owner explicitly
+authorizes a scoped exception; do not disable safety checks to import legacy data.
 
 Fix the cause, stop the service/listener/workers, then invoke offline retry.
 If an operation cannot be safely completed, inspect its retained bytes; use the

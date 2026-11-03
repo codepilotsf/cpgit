@@ -29,6 +29,11 @@ pub struct Config {
     pub max_receive_pack_bytes: u64,
     pub max_receives: usize,
     pub max_uploads: usize,
+    pub git_pack_threads: usize,
+    pub git_pack_window_memory_bytes: u64,
+    pub git_delta_cache_bytes: u64,
+    pub git_delta_base_cache_bytes: u64,
+    pub git_big_file_threshold_bytes: u64,
     pub minimum_free_bytes: u64,
     pub minimum_free_percent: u64,
     pub minimum_free_inodes: u64,
@@ -62,6 +67,11 @@ impl Default for Config {
             max_receive_pack_bytes: 512 << 20,
             max_receives: 1,
             max_uploads: 4,
+            git_pack_threads: 1,
+            git_pack_window_memory_bytes: 32 << 20,
+            git_delta_cache_bytes: 16 << 20,
+            git_delta_base_cache_bytes: 16 << 20,
+            git_big_file_threshold_bytes: 16 << 20,
             minimum_free_bytes: 5 << 30,
             minimum_free_percent: 15,
             minimum_free_inodes: 1024,
@@ -115,6 +125,12 @@ impl Config {
             self.minimum_free_percent < 100
                 && self.max_receives > 0
                 && self.max_uploads > 0
+                && self.git_pack_threads > 0
+                && self.git_pack_threads <= 16
+                && self.git_pack_window_memory_bytes > 0
+                && self.git_delta_cache_bytes > 0
+                && self.git_delta_base_cache_bytes > 0
+                && self.git_big_file_threshold_bytes > 0
                 && self.max_blob_bytes > 0
                 && self.max_receive_pack_bytes > 0
                 && self.receive_timeout_seconds > 0

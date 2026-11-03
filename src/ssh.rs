@@ -154,6 +154,10 @@ pub fn session(cfg: &Config, config_path: &Path, key: &str) -> Result<i32> {
             libc::umask(0o007);
         }
         let mut cmd = git::command(cfg);
+        // Repo roots belong to the daemon, while workers use a separate UID.
+        // This path came from canonical ID admission under daemon-owned parents.
+        cmd.arg("-c")
+            .arg(format!("safe.directory={}", path.display()));
         cmd.arg(if request.write {
             "receive-pack"
         } else {
@@ -258,6 +262,31 @@ pub fn hook(cfg: &Config, post: bool) -> Result<()> {
         "ref update limit"
     );
     let quarantine = std::env::var("GIT_OBJECT_DIRECTORY").ok();
+    if !post && let Some(directory) = &quarantine {
+        // Native Git uses mkdtemp(0700). The separate policy UID must read the
+        // quarantine to inspect objects; grant only the configured data group.
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+        let path = Path::new(directory);
+        let expected = cfg.repo(&repo)?.join("objects");
+        ensure!(
+            path.parent() == Some(expected.as_path())
+                && path.file_name().and_then(|s| s.to_str()).is_some_and(|s| s
+                    .starts_with("tmp_objdir-incoming-")
+                    || s.starts_with("incoming-")),
+            "invalid quarantine directory"
+        );
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+            .open(path)?;
+        let meta = file.metadata()?;
+        ensure!(
+            meta.uid() == unsafe { libc::geteuid() }
+                && cfg.git_gid.is_none_or(|gid| gid == meta.gid()),
+            "invalid quarantine ownership"
+        );
+        file.set_permissions(fs::Permissions::from_mode(0o2750))?;
+    }
     let (status, _) = api::session_client(
         &cfg.socket("sessions"),
         if post {
@@ -410,7 +439,21 @@ pub fn install_hooks(cfg: &Config) -> Result<()> {
         !cfg.hooks.exists() || fs::read_dir(&cfg.hooks)?.next().is_none(),
         "hooks directory must be new or empty"
     );
-    fs::create_dir_all(&cfg.hooks)?;
+    let mut missing = Vec::new();
+    for path in cfg.hooks.ancestors() {
+        if path.exists() {
+            ensure!(
+                !fs::symlink_metadata(path)?.file_type().is_symlink(),
+                "unsafe hook parent"
+            );
+            break;
+        }
+        missing.push(path.to_path_buf());
+    }
+    for path in missing.into_iter().rev() {
+        fs::create_dir(&path)?;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755))?;
+    }
     fs::set_permissions(&cfg.hooks, fs::Permissions::from_mode(0o755))?;
     for name in ["pre-receive", "post-receive"] {
         std::os::unix::fs::symlink(&cfg.executable, cfg.hooks.join(name))?;

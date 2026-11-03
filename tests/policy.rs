@@ -169,3 +169,27 @@ fn supported_ref_validation_matches_native_git() {
         assert_eq!(gitsvc::git::valid_ref(&name), native, "{name:?}");
     }
 }
+
+#[test]
+fn hook_installation_keeps_new_parent_directories_traversable() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = tempfile::tempdir().unwrap();
+    let cfg = Config {
+        hooks: temp.path().join("libexec/gitsvc/hooks"),
+        executable: env!("CARGO_BIN_EXE_gitsvc").into(),
+        development: true,
+        ..Config::default()
+    };
+    gitsvc::ssh::install_hooks(&cfg).unwrap();
+    for path in [
+        &cfg.hooks,
+        cfg.hooks.parent().unwrap(),
+        cfg.hooks.parent().unwrap().parent().unwrap(),
+    ] {
+        assert_eq!(
+            std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
+            0o755
+        );
+    }
+    gitsvc::ssh::verify_hooks(&cfg).unwrap();
+}

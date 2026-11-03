@@ -67,9 +67,12 @@ recover a lost disk or undo a force-push.
 
 ## Status
 
-Local implementation and disposable integration coverage are provided here.
-Deployment, production cutover, target-host account separation tests, and the
-largest source-repository rehearsal require a separately authorized environment.
+The standalone implementation and disposable checks pass locally. A separate
+loopback rehearsal on `git.codepilot.com` passed the real OS-account and resource
+boundaries and a 406 MB active-source import/clone/export on 1 GiB RAM. Public
+activation and production cutover are still separate steps. See the
+[target report](docs/rehearsals/2026-11-03-droplet.md).
+
 Hub integration remains a later adapter; no Hub endpoint or model is assumed.
 
 The supplied [build plan](git-service-build-plan.md) is preserved unchanged.

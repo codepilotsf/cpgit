@@ -1,22 +1,24 @@
 # Verification record
 
-Local run: 2 November 2026, Ubuntu 26.04.1 x86_64, Rust 1.99.1, Git 2.53.0,
+Local runs: 2–3 November 2026, Ubuntu 26.04.1 x86_64, Rust 1.99.1, Git 2.53.0,
 OpenSSH 10.2p1, bundled SQLite 3.54.1. All data/keys/tokens used by checks are
-disposable. No production service, account, repository, credential, endpoint or
-client remote was changed.
+disposable. Local tests do not alter production state. The separately authorized droplet
+rehearsal is recorded in [the target report](rehearsals/2026-11-03-droplet.md).
 
 ## Passed
 
 - `cargo fmt --check`.
 - `cargo clippy --all-targets --locked -- -D warnings`.
-- `cargo test --locked`: eleven Rust tests, covering strict SSH/ref grammar,
-  malicious input, key parsing and native fingerprint parity, RSA minimum size,
+- `cargo test --locked`: twelve Rust tests, covering strict SSH/ref grammar,
+  malicious input, hook-parent traversal permissions, key parsing and native fingerprint parity, RSA minimum size,
   symlink escapes, process deadlines, audit failure/append-only behavior, three
   provisioning recovery phases, export/archive barrier concurrency and honest
   ref-update reconciliation.
 - `cargo build --locked` and `cargo build --release --locked`; the optimized
   binary reports `gitsvc 0.1.0` and is approximately 5.1 MiB. No release was
-  published and no binary installed into host system paths.
+  published. Installation is limited to the authorized rehearsal target.
+- `python3 tests/preflight.py`: rejects oversized source objects before creating
+  an artifact and verifies an allowed self-contained bundle with native Git.
 - `python3 tests/sshd_config.py`: installed `sshd -t`/`-T` validate the packaged
   listener syntax and effective security settings. Only host-key and executable
   paths are replaced with disposable/build paths for this check.
@@ -47,33 +49,31 @@ client remote was changed.
   the Rust key dependency is used only for parsing/fingerprints.
 
 `mise exec -- bash scripts/check` reproduces formatting, lint, Rust tests, debug
-build, listener configuration, real Git/SSH and bounded-filesystem checks. Run
+build, source preflight, listener configuration, real Git/SSH and bounded-filesystem checks. Run
 `mise exec -- cargo audit` separately to refresh advisory evidence. Rust was
 installed through mise on this host; a shell may need `mise exec` because Cargo's
 directory is not otherwise in PATH.
 
-## Not run / next environment needed
+## Droplet verification and remaining scope
 
-- The installed production `gitctl` / `git` / `gitlookup` account boundary, fixed
-  `/etc/gitsvc/config.toml` login shell chain and systemd cgroup behavior have not
-  been exercised on a deployment host. Local SSH tests are rootless and use the
-  host account's existing login shell plus a fixed launcher into the Rust parser.
-  They use root-owned `/usr/bin/env` to launch the non-root-owned development
-  AuthorizedKeysCommand binary. Production uses the directly installed root-owned
-  binary and restricted login shell. No rootless fixture is a substitute for the
-  production account-separation acceptance check.
-- A dedicated deployment volume/project quota, persistent host keys, resource
-  envelope and endpoint have not been provisioned or selected. Real EDQUOT on the
-  chosen deployment filesystem and cgroup OOM behavior remain target-host checks.
-  The local tmpfs byte/inode tests do not claim to verify those mechanisms.
-- No largest-source (about 1.2 GB in the earlier inventory) rehearsal or 66-project
-  migration/parity report has run. Current source refs, loose objects, LFS and
-  external dependencies still need read-authorized inventory/rehearsal.
-- No Hub adapter or Rails UI has been implemented or inspected. This was explicitly
-  kept separate from the standalone architecture. No Hub availability assertion
-  depends on a mock: the standalone service makes no Hub/Rails calls at all.
+The separate-UID login chain, socket permissions/peer credentials, hard data
+filesystem, real EDQUOT/ENOSPC, contained cgroup OOM, host-key persistence and
+clean remount checks have now passed on `git.codepilot.com`. The selected active
+`sean-schertell/codepilot-website` source passed import, fresh SSH clone, native
+integrity checking and export with exact supported-ref parity on 1 GiB RAM.
+See [the detailed record](rehearsals/2026-11-03-droplet.md) and its raw metrics.
 
-There are no failing checks in the recorded final local run. The outstanding
-items require an authorized isolated target and, for real-source migration
-rehearsal, the intended source scope. The deployment template deliberately refuses
-production startup with its unconfirmed storage boundary and missing volume ID.
+The owner excluded `codepilot/zia-mapper`; it must not be reintroduced into the
+rehearsal or migration scope. The previous inventory's large-object claim proved
+incorrect for that excluded project. Source preparation now measures reachable
+object sizes before creating/sending an artifact.
+
+Public endpoint activation, permanent personal-key enrollment, production migration
+and client-remote changes remain separate from this loopback rehearsal. No complete
+all-project migration report, nonempty SHA-256 target rehearsal, or Hub adapter has
+been delivered. The approved source for this rehearsal was only codepilot-website.
+Local tests continue to cover empty SHA-256 portability and ordinary SHA-1 history.
+
+All final local checks pass. The stock deployment template still deliberately
+requires an operator-confirmed storage boundary and real volume identity. The
+rehearsal installer fills those only after inspecting its verified filesystem.

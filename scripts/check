@@ -5,6 +5,7 @@ cargo fmt --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
 cargo build --locked
+python3 tests/preflight.py
 python3 tests/sshd_config.py
 python3 tests/integration.py
 unshare -Urmpf --mount-proc python3 tests/storage_failures.py

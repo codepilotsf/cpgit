@@ -1,0 +1,32 @@
+{
+  "started_at": 1793667630,
+  "checks": [
+    {
+      "name": "real EDQUOT under the Git UID on the mounted data filesystem",
+      "details": {
+        "hard_limit_kib": 512,
+        "errno": 122
+      }
+    },
+    {
+      "name": "real ENOSPC on the bounded data volume rejects readiness and new provisioning",
+      "details": {
+        "errno": 28,
+        "os_free_bytes": 11413405696
+      }
+    },
+    {
+      "name": "service recovers after removing only its proven rehearsal filler",
+      "details": null
+    },
+    {
+      "name": "cgroup OOM is contained to the disposable child; daemon and SSH survive",
+      "details": {
+        "Result": "oom-kill",
+        "ExecMainStatus": "9",
+        "MemoryPeak": "33554432"
+      }
+    }
+  ],
+  "finished_at": 1793667631
+}

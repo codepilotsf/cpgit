@@ -23,3 +23,13 @@ standalone plan and its proposed defaults. Hub integration is a separate phase.
 
 Use only the runtime-discovered global Impeccable installation if a future UI task
 needs it; do not install or copy it into this repository.
+
+## Authorized rehearsal context
+
+`git.codepilot.com` is the owner-supplied rehearsal droplet. Its dedicated Git
+listener is loopback-only on 2222; administrative SSH on 22 remains separate.
+The approved active source is `sean-schertell/codepilot-website`. The owner
+explicitly excluded `codepilot/zia-mapper`; do not copy it again or add an import
+exception for it. Read `docs/rehearsals/2026-11-03-droplet.md` before target work.
+Public activation and production/client-remote migration still need their own
+go-ahead under the supplied plan. Never print the private operator token.
