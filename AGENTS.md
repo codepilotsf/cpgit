@@ -38,5 +38,10 @@ Read `docs/deployments/2026-11-03-public-activation.md` for current target state
 The owner approved enrolling the existing GitLab key `sean@Seans-MacBook-Air.local`
 for the regular `Sean Schertell` identity; signed external SSH authentication is
 verified. See `docs/deployments/2026-11-03-personal-key.md` before identity changes.
-Live repository provisioning/import and production/client-remote migration remain
-pending owner direction. Never print the private operator token.
+The owner selected `cpgit` as the first live copy, with GitLab and existing remotes
+preserved. It is active at immutable ID `cbf31b3e-15b7-401c-8eb9-fc35779cc785`,
+and Sean has repository-admin membership. Read
+`docs/deployments/2026-11-03-cpgit-import.md` before further target work.
+Other live imports, primary-repository cutover and client-remote changes remain
+pending owner direction. Do not install automatic mirroring or change the current
+GitLab origin. Never print the private operator token.

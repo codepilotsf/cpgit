@@ -1,5 +1,9 @@
 # Personal SSH key enrollment, 3 November 2026
 
+The owner subsequently selected `cpgit` as the first live copy and received
+repository-admin membership there; see [the live import record](2026-11-03-cpgit-import.md).
+The enrollment checks below describe the initial identity before that grant.
+
 The owner explicitly approved registering their existing GitLab SSH key,
 `sean@Seans-MacBook-Air.local`, for personal access to `git.codepilot.com:2222`.
 The public key was retrieved from the authenticated `sean-schertell` GitLab

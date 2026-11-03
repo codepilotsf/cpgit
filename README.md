@@ -72,8 +72,10 @@ loopback rehearsal on `git.codepilot.com` passed the real OS-account and resourc
 boundaries and a 406 MB active-source import/clone/export on 1 GiB RAM. The owner
 then authorized public Git SSH at `git.codepilot.com:2222`, now externally verified
 and enabled at boot. The owner's personal key is enrolled and signed external
-SSH login is verified. Live repository provisioning/import and production
-migration remain pending. See the [target report](docs/rehearsals/2026-11-03-droplet.md),
+SSH login is verified. `cpgit` is the first live repository, with the owner's
+repository-admin access and verified external clone/push/export. Other imports
+and cutover remain separate. See the [live repository record](docs/deployments/2026-11-03-cpgit-import.md),
+[target report](docs/rehearsals/2026-11-03-droplet.md),
 [activation record](docs/deployments/2026-11-03-public-activation.md) and
 [personal access record](docs/deployments/2026-11-03-personal-key.md).
 

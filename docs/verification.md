@@ -73,8 +73,12 @@ outside the droplet, including host-identity parity and unauthenticated access
 denial. See [the activation record](deployments/2026-11-03-public-activation.md).
 The owner-approved personal key subsequently passed signed external SSH login,
 restricted-command/root-login rejection and denial of ungranted repository access;
-see [the enrollment record](deployments/2026-11-03-personal-key.md). Live repository
-provisioning/import, production migration and client-remote changes remain pending.
+see [the enrollment record](deployments/2026-11-03-personal-key.md). The owner-approved
+live `cpgit` copy then passed external clone, exact two-branch parity, default-branch
+and integrity checks, a new commit pushed/deleted on a disposable branch, confirmed
+ref-update audit and a verified self-contained export. See
+[the live import record](deployments/2026-11-03-cpgit-import.md).
+Other imports, primary cutover and client-remote changes remain pending.
 No complete
 all-project migration report, nonempty SHA-256 target rehearsal, or Hub adapter has
 been delivered. The approved source for this rehearsal was only codepilot-website.

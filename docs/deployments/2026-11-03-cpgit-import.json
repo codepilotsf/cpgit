@@ -1,0 +1,40 @@
+{
+  "source": "sean-schertell/cpgit",
+  "initial_refs": {
+    "refs/heads/main": "ef2a34ec67556875dbaf902c47b462678b7f2158",
+    "refs/heads/validate/droplet-rehearsal": "b7a5b521c38a30cc63569a98cf7f34fd1a7edd53"
+  },
+  "default_branch": "main",
+  "bundle_sha256": "3955df4dfee73b8acef7c322d306c6e3ddf04e72366a1e041ecc3fe12a77bdb6",
+  "bundle_bytes": 142982,
+  "inventory": {
+    "object_count": 97,
+    "largest_blob_bytes": 63499,
+    "reachable_uncompressed_bytes": 561771,
+    "supported_refs": 2,
+    "excluded_refs": [],
+    "default_branch": "main"
+  },
+  "started_at": "2026-11-03T04:10:20.487389+00:00",
+  "checks": [
+    "external personal-key clone, default branch and exact supported-ref/integrity parity",
+    "actual new commit pushed on unique disposable branch, then branch removed; imported refs unchanged",
+    "self-contained export verifies with exact supported-ref/default-branch parity",
+    "both disposable ref changes recorded as actual git.ref_update audit events"
+  ],
+  "operation_id": "ba574ae6-6e0f-4c5a-9e95-d9646c26bb1c",
+  "repository_id": "cbf31b3e-15b7-401c-8eb9-fc35779cc785",
+  "state": "active",
+  "owner_user_id": "c94936e2-45e5-4b96-b6a9-16b69c5aa12c",
+  "owner_role": "admin",
+  "preserved_operator_membership": true,
+  "ssh_url": "ssh://git@git.codepilot.com:2222/repos/cbf31b3e-15b7-401c-8eb9-fc35779cc785.git",
+  "smoke_branch": "verification/import-61eade3d1df0",
+  "smoke_commit": "bfa0cc1b690266155f70ed3b8a6024f17eaff2d4",
+  "export_id": "7ef86f10-0c1f-43ce-977b-01bf9612c51c",
+  "verified_at": "2026-11-03T04:18:07.368037+00:00",
+  "confirmed_ref_update_audit_ids": [
+    261,
+    267
+  ]
+}
