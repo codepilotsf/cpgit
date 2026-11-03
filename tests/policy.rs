@@ -13,8 +13,19 @@ fn ssh_command_grammar_has_no_shell_or_path_interpretation() {
             let parsed = ssh::parse_command(&format!("{cmd} {route}"))
                 .unwrap()
                 .unwrap();
-            assert_eq!(parsed.repository_id, id);
+            assert_eq!(parsed.repository_route, format!("repos/{id}"));
             assert_eq!(parsed.write, write);
+        }
+    }
+    for route in ["cpgit.git", "/cpgit.git", "'cpgit.git'", "'/cpgit.git'"] {
+        for cmd in ["git-upload-pack", "git-receive-pack"] {
+            assert_eq!(
+                ssh::parse_command(&format!("{cmd} {route}"))
+                    .unwrap()
+                    .unwrap()
+                    .repository_route,
+                "cpgit"
+            );
         }
     }
     assert!(ssh::parse_command("").unwrap().is_none());
@@ -35,6 +46,14 @@ fn ssh_command_grammar_has_no_shell_or_path_interpretation() {
         "git-upload-pack  repos/x.git",
         " git-upload-pack repos/x.git",
         "git-upload-pack /repos//x.git",
+        "git-upload-pack ../cpgit.git",
+        "git-upload-pack /cpgit.git/",
+        "git-upload-pack /team/cpgit.git",
+        "git-upload-pack /cpgit%2fgit.git",
+        "git-upload-pack /CPGit.git",
+        "git-upload-pack /-cpgit.git",
+        "git-upload-pack /cpgit-.git",
+        "git-upload-pack '/cpgit.git';id",
     ] {
         assert!(ssh::parse_command(command).is_err(), "{command:?}");
     }

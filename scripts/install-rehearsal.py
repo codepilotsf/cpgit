@@ -116,6 +116,7 @@ def main():
     else:login.symlink_to(executable)
     config=(bundle/'config/gitsvc.example.toml').read_text()
     for before,after in [('daemon_uid = 2000',f'daemon_uid = {daemon.pw_uid}'),('git_uid = 2001',f'git_uid = {worker.pw_uid}'),('lookup_uid = 2002',f'lookup_uid = {lookup.pw_uid}'),('git_gid = 2001',f'git_gid = {git_gid}'),('lookup_gid = 2002',f'lookup_gid = {lookup_gid}'),('public_ssh_host = "git.example.com"','public_ssh_host = "git.codepilot.com"'),('storage_boundary_confirmed = false','storage_boundary_confirmed = true'),('max_uploads = 4','max_uploads = 1')]:config=config.replace(before,after)
+    config=config.replace('public_ssh_port = 22\n','public_ssh_port = 2222\n')
     config+='\nvolume_id = '+json.dumps(state['volume_id'])+'\n'
     write('/etc/gitsvc/config.toml',config)
     hooks=Path('/usr/local/libexec/gitsvc/hooks')

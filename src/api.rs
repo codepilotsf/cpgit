@@ -500,9 +500,16 @@ fn read(core: &mut Core, caller: &Caller, parts: &[&str], query: &str) -> Result
 }
 fn repository_json(core: &Core, repo: &store::Repository) -> Result<Value> {
     let mut v = serde_json::to_value(repo)?;
+    let name = store::clone_name(&core.db, &repo.id)?;
+    let port = if core.cfg.public_ssh_port == 22 {
+        String::new()
+    } else {
+        format!(":{}", core.cfg.public_ssh_port)
+    };
+    v["clone_name"] = json!(name);
     v["ssh_url"] = json!(format!(
-        "ssh://git@{}:{}/repos/{}.git",
-        core.cfg.public_ssh_host, core.cfg.public_ssh_port, repo.id
+        "ssh://git@{}{}/{}.git",
+        core.cfg.public_ssh_host, port, name
     ));
     Ok(v)
 }
@@ -520,14 +527,18 @@ fn mutate(
         ("PATCH", ["v1", "users", _]) => &["display_name", "enabled", "service_admin"],
         ("POST", ["v1", "users", _, "keys"]) => &["label", "public_key"],
         ("POST", ["v1", "tokens"]) => &["user_id", "scopes", "repositories", "expires_at"],
-        ("POST", ["v1", "repositories"]) => {
-            &["name", "default_branch", "object_format", "quota_bytes"]
-        }
+        ("POST", ["v1", "repositories"]) => &[
+            "name",
+            "clone_name",
+            "default_branch",
+            "object_format",
+            "quota_bytes",
+        ],
         ("PATCH", ["v1", "repositories", _]) => &["name", "default_branch", "quota_bytes"],
         ("PUT", ["v1", "repositories", _, "memberships"]) => &["memberships"],
         ("POST", ["v1", "emergency-denies"]) => &["target_type", "target_id", "reason"],
         ("POST", ["v1", "uploads"]) => &["upload_id", "manifest"],
-        ("POST", ["v1", "imports"]) => &["upload_id", "quota_bytes"],
+        ("POST", ["v1", "imports"]) => &["upload_id", "clone_name", "quota_bytes"],
         ("POST", ["v1", "repositories", _, "maintenance"]) => &["mode"],
         _ => &[],
     };
@@ -770,6 +781,14 @@ fn mutate(
             let repo = id();
             let operation = id();
             core.db.execute("INSERT INTO repositories(id,name,state,default_branch,object_format,quota_bytes,created_at) VALUES(?,?,'provisioning',?,?,?,?)",params![repo,name,branch,format,quota as i64,now()])?;
+            let clone_name = store::reserve_clone_name(
+                &core.db,
+                &repo,
+                name,
+                body.get("clone_name")
+                    .map(|_| text(body, "clone_name"))
+                    .transpose()?,
+            )?;
             core.db.execute(
                 "INSERT INTO memberships VALUES(?,?,'admin')",
                 params![repo, actor],
@@ -782,10 +801,10 @@ fn mutate(
                 &repo,
                 "intent",
                 &operation,
-                json!({}),
+                json!({"clone_name":clone_name}),
             )?;
             result = 202;
-            json!({"repository_id":repo,"operation_id":operation,"state":"provisioning","version":1})
+            json!({"repository_id":repo,"clone_name":clone_name,"operation_id":operation,"state":"provisioning","version":1})
         }
         ("PUT", ["v1", "repositories", repo_id, "memberships"]) => {
             let repo = core.caller_access(caller, repo_id, true)?;
@@ -1100,6 +1119,13 @@ fn internal(
     ensure!(method == "POST", "not_found");
     let data = match (kind, path) {
         ("lookup", "/lookup") => core.lookup(text(body, "public_key")?)?,
+        ("sessions", "/admit") if body.get("repository_route").is_some() => core.admit_route(
+            text(body, "key_id")?,
+            text(body, "repository_route")?,
+            boolean(body, "write", false)?,
+            peer.pid,
+            body.get("source_address").and_then(Value::as_str),
+        )?,
         ("sessions", "/admit") => core.admit(
             text(body, "key_id")?,
             text(body, "repository_id")?,

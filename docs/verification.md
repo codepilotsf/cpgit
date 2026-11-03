@@ -9,7 +9,7 @@ rehearsal is recorded in [the target report](rehearsals/2026-11-03-droplet.md).
 
 - `cargo fmt --check`.
 - `cargo clippy --all-targets --locked -- -D warnings`.
-- `cargo test --locked`: twelve Rust tests, covering strict SSH/ref grammar,
+- `cargo test --locked`: thirteen Rust tests, covering strict SSH/ref grammar,
   malicious input, hook-parent traversal permissions, key parsing and native fingerprint parity, RSA minimum size,
   symlink escapes, process deadlines, audit failure/append-only behavior, three
   provisioning recovery phases, export/archive barrier concurrency and honest
@@ -95,3 +95,37 @@ Local tests continue to cover empty SHA-256 portability and ordinary SHA-1 histo
 All final local checks pass. The stock deployment template still deliberately
 requires an operator-confirmed storage boundary and real volume identity. The
 rehearsal installer fills those only after inspecting its verified filesystem.
+
+## Friendly clone URLs and shared SSH preparation
+
+`mise exec -- bash scripts/check` passes for this change, including formatting,
+Clippy, thirteen Rust tests, the debug build, source preflight, OpenSSH config,
+real Git/SSH integration, and both rootless byte/inode ENOSPC scenarios.
+Dependencies are unchanged, so the earlier advisory audit evidence is retained.
+
+The disposable integration uses the packaged shared-listener Git rules with test
+account/path substitutions. Named-route push/clone and SSH shorthand pass;
+legacy UUID routes return the same refs. Reader/nonmember denial, revocation,
+archive/delete/restore and confirmed ref audits use the current UUID policy after
+name resolution. Metadata omits port 22 and retains a configured nondefault port.
+Invalid, conflicting and deleted clone-name reservations are rejected. Display
+renames retain the URL, and imports can select a distinct clone name.
+
+The migration test starts from a version-1 policy store with colliding active and
+deleted names. An injected audit failure leaves no partial route table or version
+advance; retry assigns deterministic unique names, preserves the native repository
+identity and does not reassign names or repeat migration audits on reopening.
+Database triggers reject changing or deleting a reserved route.
+
+Native `sshd -t`/`-T` validate both packaged configurations. The shared-listener
+fixture compares the entire effective administrative configuration before/after
+and confirms Git's public-key-only policy and disabled PTY/forwarding. Real SSH
+integration runs on an unprivileged ephemeral port, with the existing rootless
+login-launcher substitution. It does not establish port-22 target acceptance.
+
+The activated droplet, live policy/binary, listener configuration, host keys and
+client remotes were not changed. Separate-UID shared-listener login, actual admin
+access, host-key handling, PAM/session cgroups, combined worker/daemon resource
+limits and external port-22 clone/push remain target deployment checks described
+in [operations](operations.md#shared-ssh-on-port-22). Earlier dedicated-listener
+target evidence does not cover those new boundaries.

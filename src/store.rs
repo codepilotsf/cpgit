@@ -20,7 +20,7 @@ pub fn open(cfg: &Config) -> Result<Connection> {
             "unsafe policy database"
         );
     }
-    let db = Connection::open(&path)?;
+    let mut db = Connection::open(&path)?;
     fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
     db.busy_timeout(std::time::Duration::from_secs(3))?;
     db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")?;
@@ -42,8 +42,92 @@ pub fn open(cfg: &Config) -> Result<Connection> {
     let version: i64 = db.query_row("SELECT max(version) FROM schema_migrations", [], |r| {
         r.get(0)
     })?;
-    ensure!(version == 1, "unsupported schema version");
+    ensure!((1..=2).contains(&version), "unsupported schema version");
+    if version == 1 {
+        let tx = db.transaction()?;
+        tx.execute_batch(
+            "CREATE TABLE repository_routes(name TEXT PRIMARY KEY, repository_id TEXT NOT NULL UNIQUE REFERENCES repositories(id));
+             CREATE TRIGGER route_no_update BEFORE UPDATE ON repository_routes BEGIN SELECT RAISE(ABORT,'clone names are immutable'); END;
+             CREATE TRIGGER route_no_delete BEFORE DELETE ON repository_routes BEGIN SELECT RAISE(ABORT,'clone names remain reserved'); END;",
+        )?;
+        let repos = {
+            let mut stmt = tx.prepare("SELECT id,name FROM repositories ORDER BY created_at,id")?;
+            stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+                .collect::<std::result::Result<Vec<_>, _>>()?
+        };
+        for (repo, name) in repos {
+            let clone_name = reserve_clone_name(&tx, &repo, &name, None)?;
+            audit(
+                &tx,
+                "service",
+                "repository.clone_name",
+                &repo,
+                "completed",
+                &id(),
+                json!({"clone_name":clone_name,"schema_version":2}),
+            )?;
+        }
+        tx.execute("INSERT INTO schema_migrations VALUES(2,?)", [now()])?;
+        tx.commit()?;
+    }
     Ok(db)
+}
+
+pub fn valid_clone_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 80
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && name.as_bytes()[0].is_ascii_alphanumeric()
+        && name.as_bytes()[name.len() - 1].is_ascii_alphanumeric()
+}
+
+/// Reserve a public name in the policy store, never in the filesystem.
+pub fn reserve_clone_name(
+    db: &Connection,
+    repo: &str,
+    display: &str,
+    requested: Option<&str>,
+) -> Result<String> {
+    let mut stem = String::new();
+    for b in display.bytes() {
+        if b.is_ascii_alphanumeric() {
+            stem.push((b as char).to_ascii_lowercase());
+        } else if !stem.is_empty() && !stem.ends_with('-') {
+            stem.push('-');
+        }
+        if stem.len() == 64 {
+            break;
+        }
+    }
+    let stem = stem.trim_end_matches('-');
+    let stem = if stem.is_empty() { "repository" } else { stem };
+    let mut name = requested.unwrap_or(stem).to_owned();
+    ensure!(valid_clone_name(&name), "invalid_input");
+    let mut suffix = 2_u64;
+    while db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM repository_routes WHERE name=?)",
+        [&name],
+        |r| r.get::<_, bool>(0),
+    )? {
+        ensure!(requested.is_none(), "conflict");
+        name = format!("{stem}-{suffix}");
+        suffix += 1;
+    }
+    db.execute(
+        "INSERT INTO repository_routes(name,repository_id) VALUES(?,?)",
+        params![name, repo],
+    )?;
+    Ok(name)
+}
+
+pub fn clone_name(db: &Connection, repo: &str) -> Result<String> {
+    Ok(db.query_row(
+        "SELECT name FROM repository_routes WHERE repository_id=?",
+        [repo],
+        |r| r.get(0),
+    )?)
 }
 pub fn bootstrap(cfg: &Config) -> Result<Value> {
     cfg.prepare()?;

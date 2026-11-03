@@ -42,18 +42,21 @@ Production/client-remote migration is still a separate step.
    one-time operator token. Store only that token in a mode-0600 file outside the
    checkout. The command refuses an existing user store. Treat terminal output as
    a secret. No bootstrap credentials are shipped or pre-created by this repo.
-8. Install the dedicated [daemon](../packaging/systemd/gitsvc.service) and
-   [SSH](../packaging/systemd/gitsvc-ssh.service) units after adapting them to the
+8. Install the [daemon](../packaging/systemd/gitsvc.service) unit. For a separate
+   port-2222 listener, also install the dedicated
+   [SSH unit](../packaging/systemd/gitsvc-ssh.service), adapting both to the
    host. The templates propose 512 MiB daemon and 1536 MiB SSH-worker cgroup limits;
    these are ceilings, not reserved RAM or minimum host requirements. The tested
    1 GiB profile uses a shared 640 MiB cgroup and smaller child ceilings, as recorded
    in the target report. Both
-   units kill their complete cgroups when stopped. Keep operator SSH separate.
-9. Provision persistent root-only SSH host keys in `ssh-host-keys/` without
+   units kill their complete cgroups when stopped. For shared port 22, follow
+   the section below to retain separate account policy and worker limits.
+9. For the dedicated listener, provision persistent root-only SSH host keys in `ssh-host-keys/` without
    exposing them to Git workers or including them in repository exports. Adapt
    [the dedicated listener](../packaging/sshd_config). Confirm the installed
    OpenSSH privilege-separation directory (on inspected Ubuntu, `/run/sshd`) is
-   present with appropriate root ownership. Never replace the host listener.
+   present with appropriate root ownership. Set `public_ssh_port=2222` for this
+   profile; the example now advertises shared port 22. Never replace the host configuration.
 10. Run the installed `sshd -t -f /etc/gitsvc/sshd_config` and inspect `sshd -T`
     with the intended connection parameters. Verify `AuthorizedKeysFile none`,
     the dedicated key-lookup user, no competing ForceCommand, no password/PTY/
@@ -71,6 +74,66 @@ management mode `0600`, session/lookup mode `0660` with their respective groups,
 runtime parent mode `0711`. Control storage is `0700`. Repository leaves use the
 Git data group and setgid directories; new Git files retain daemon access through
 shared-repository configuration and worker umask. Host keys persist across upgrades.
+
+## Shared SSH on port 22
+
+The owner selected a shared OpenSSH listener for Git and administration. The
+prepared [Git account rules](../packaging/sshd_git.conf) apply only to `git`.
+This is an installation option awaiting separately authorized deployment on the
+live droplet; its current dedicated port-2222 listener and admin port 22 are intact.
+
+Before deployment, inspect the host's complete effective SSH configuration and
+PAM/session setup. Append the rules at the **end** of the host configuration;
+placing a `Match` block in an early distribution include can put later global
+directives in an invalid context. Existing earlier matching blocks take precedence,
+so use `sshd -t` and `sshd -T -C user=git,host=HOST,addr=CLIENT_IP` on the candidate.
+Compare effective settings for every actual administrative user before and after.
+Preserve their authentication and access policy; if `AllowUsers` or `AllowGroups`
+is present, deliberately admit the `git` account without removing administrators.
+
+Confirm global-only `PermitUserEnvironment no`, no unsafe accepted environment
+variables or `SetEnv` overrides, and the restricted root-owned Git login shell.
+The Git rules disable ordinary authorized-key files, SSH CAs, alternate auth,
+PTYs and forwarding while retaining the service's per-key forced command. Key
+lookup still rejects RSA keys below 3072 bits even if the host's global RSA
+minimum differs. Keep management Unix-socket-only and the separate service UIDs.
+
+Git workers started by host SSH will no longer inherit `gitsvc-ssh.service`'s
+cgroup or filesystem restrictions. Before exposing this path, establish and verify
+a bounded session cgroup for the Git UID with memory/CPU/PID limits, writable
+paths and complete worker termination. On a host using `pam_systemd`, inspect
+actual Git-session membership before relying on a `user-UID.slice` limit; merely
+writing a drop-in does not prove SSH workers enter it. Preserve a combined budget
+with the daemon (the current droplet's tested ceiling is 640 MiB), and recheck
+cross-account filesystem/socket boundaries. Offline recovery must block new Git
+logins and stop **all** Git workers from both listeners; stopping only the old
+dedicated unit is insufficient. Do not stop administrative SSH for Git recovery.
+
+Keep an existing trusted admin session open during activation. Preserve existing
+host keys: shared port 22 presents the host listener's identity, which may differ
+from the dedicated Git listener's identity. Verify that fingerprint through the
+trusted operator channel before fresh client access. Keep port 2222 available for
+existing remotes during the transition; the new dispatcher accepts UUID and named
+routes on either listener. Set `public_ssh_port=22` only once that endpoint works.
+No DNS or existing remote changes are required to support the new URLs.
+
+Target acceptance requires real external personal-key clone/push on port 22,
+reader/nonmember denial, no shell/PTY/SFTP/forwarding, preserved admin access,
+current-policy revocation and lifecycle behavior, worker resource/termination
+boundaries, restart persistence, and the old port-2222 URLs. Use the selected
+Gestalt Haus test repository for writes; retain the cpgit snapshot. Keep original
+configurations for rollback and preserve policy, host keys and repository bytes.
+Never run the disposable rehearsal installer or failure tests on the live service.
+
+## Friendly-route upgrade
+
+With deployment authorized, drain Git access and stop the daemon/workers before
+installing the new binary. Its first policy open atomically upgrades schema 1 to
+2 and records the stable clone-name assignments. Inspect repository detail/list
+responses and the `repository.clone_name` audit events. Storage UUIDs, permissions,
+refs and legacy routes remain intact. The old binary rejects schema 2; do not
+attempt a downgrade by deleting route records or editing migration versions.
+Listener rollback can retain the new binary and old URLs without a database downgrade.
 
 ## Users, keys and permissions
 

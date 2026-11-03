@@ -155,6 +155,14 @@ pub fn request_import(
     let repo = id();
     let op = id();
     core.db.execute("INSERT INTO repositories(id,name,state,default_branch,object_format,quota_bytes,created_at) VALUES(?,?,'provisioning',?,?,?,?)",params![repo,m.name,m.default_branch,m.object_format,quota as i64,now()])?;
+    let clone_name = store::reserve_clone_name(
+        &core.db,
+        &repo,
+        &m.name,
+        body.get("clone_name")
+            .map(|v| v.as_str().context("invalid_input"))
+            .transpose()?,
+    )?;
     core.db.execute(
         "INSERT INTO memberships VALUES(?,?,'admin')",
         params![repo, caller.user_id],
@@ -175,9 +183,11 @@ pub fn request_import(
         &repo,
         "intent",
         request,
-        json!({"operation_id":op,"upload_id":upload}),
+        json!({"operation_id":op,"upload_id":upload,"clone_name":clone_name}),
     )?;
-    Ok(json!({"operation_id":op,"repository_id":repo,"state":"provisioning"}))
+    Ok(
+        json!({"operation_id":op,"repository_id":repo,"clone_name":clone_name,"state":"provisioning"}),
+    )
 }
 pub fn recover(shared: &Shared) -> Result<()> {
     let mut core = shared.lock().unwrap();

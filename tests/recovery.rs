@@ -33,6 +33,97 @@ fn pending(core: &Core) -> (String, String) {
     (repo, op)
 }
 #[test]
+fn friendly_route_migration_is_atomic_deterministic_and_retains_storage() {
+    let temp = tempfile::tempdir().unwrap();
+    let cfg = fixture(temp.path());
+    let core = Core::new(cfg.clone()).unwrap();
+    let (first, op) = pending(&core);
+    let (second, _) = pending(&core);
+    let record = store::repository(&core.db, &first).unwrap().unwrap();
+    let stage = git::initialize(&cfg, &record, &op).unwrap();
+    git::publish(&cfg, &record, &stage).unwrap();
+    // Recreate the exact version-1 shape, including a deleted name collision.
+    core.db
+        .execute_batch(
+            "DROP TABLE repository_routes; DELETE FROM schema_migrations WHERE version=2;",
+        )
+        .unwrap();
+    core.db
+        .execute(
+            "UPDATE repositories SET name='cpgit',state='active',created_at=1 WHERE id=?",
+            [&first],
+        )
+        .unwrap();
+    core.db
+        .execute(
+            "UPDATE repositories SET name='CPGit',state='deleted',created_at=2 WHERE id=?",
+            [&second],
+        )
+        .unwrap();
+    core.db.execute_batch("CREATE TRIGGER migration_audit_fault BEFORE INSERT ON audit_events WHEN NEW.action='repository.clone_name' BEGIN SELECT RAISE(ABORT,'test audit failure'); END;").unwrap();
+    drop(core);
+    assert!(store::open(&cfg).is_err());
+    let db = rusqlite::Connection::open(cfg.data_root.join("control/service.sqlite3")).unwrap();
+    assert_eq!(
+        db.query_row("SELECT max(version) FROM schema_migrations", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM sqlite_master WHERE name='repository_routes'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
+    db.execute_batch("DROP TRIGGER migration_audit_fault")
+        .unwrap();
+    drop(db);
+    let db = store::open(&cfg).unwrap();
+    assert_eq!(store::clone_name(&db, &first).unwrap(), "cpgit");
+    assert_eq!(store::clone_name(&db, &second).unwrap(), "cpgit-2");
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM audit_events WHERE action='repository.clone_name'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        2
+    );
+    assert!(store::reserve_clone_name(&db, &first, "Reuse", Some("cpgit-2")).is_err());
+    assert!(
+        db.execute(
+            "UPDATE repository_routes SET name='stolen' WHERE repository_id=?",
+            [&first]
+        )
+        .is_err()
+    );
+    assert!(
+        db.execute(
+            "DELETE FROM repository_routes WHERE repository_id=?",
+            [&second]
+        )
+        .is_err()
+    );
+    git::verify_identity(&cfg, &record).unwrap();
+    drop(db);
+    let db = store::open(&cfg).unwrap();
+    assert_eq!(store::clone_name(&db, &first).unwrap(), "cpgit");
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM audit_events WHERE action='repository.clone_name'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        2
+    );
+}
+#[test]
 fn provisioning_reconciles_before_initialization_after_init_and_after_rename() {
     for phase in 0..3 {
         let temp = tempfile::tempdir().unwrap();

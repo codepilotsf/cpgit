@@ -54,11 +54,21 @@ repository versions and HTTP ETags are returned by the API. Key input belongs in
 a private JSON body file when convenient; no arbitrary `authorized_keys` options
 are accepted. The complete local contract is in [API and CLI](docs/api.md).
 
-Clone URLs use an immutable repository ID:
+Clone URLs use a stable, human-readable name:
 
 ```text
-ssh://git@git.example.com:2222/repos/REPOSITORY_UUID.git
+ssh://git@git.example.com/cpgit.git
+git@git.example.com:cpgit.git
 ```
+
+The second form is equivalent SSH shorthand. Creation/import accepts an optional
+`clone_name`; otherwise the service derives one from the display name. Names stay
+reserved through renames, archive and delete. Internal storage still uses immutable
+UUIDs, and existing `/repos/UUID.git` URLs continue to work. Port 22 is omitted;
+other configured ports remain explicit. The
+[shared SSH configuration](docs/operations.md#shared-ssh-on-port-22) prepares port
+22 for both Git and administration. The live droplet still uses its previously
+verified port 2222 until a separately authorized deployment applies these changes.
 
 Archive preserves reads and blocks writes. Soft delete blocks all Git access while
 retaining storage and the route. Restore returns to archived. Current keys,

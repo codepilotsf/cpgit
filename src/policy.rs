@@ -153,6 +153,44 @@ impl Core {
         }
         result
     }
+    pub fn admit_route(
+        &mut self,
+        key: &str,
+        route: &str,
+        write: bool,
+        pid: i32,
+        source: Option<&str>,
+    ) -> Result<Value> {
+        ensure!(
+            crate::valid_id(key) && crate::ssh::valid_route(route),
+            "invalid_input"
+        );
+        let repo = if let Some(id) = route.strip_prefix("repos/") {
+            Some(id.to_owned())
+        } else {
+            self.db
+                .query_row(
+                    "SELECT repository_id FROM repository_routes WHERE name=?",
+                    [route],
+                    |r| r.get::<_, String>(0),
+                )
+                .optional()?
+        };
+        if let Some(repo) = repo {
+            self.admit(key, &repo, write, pid, source)
+        } else {
+            store::audit(
+                &self.db,
+                key,
+                "git.admission",
+                route,
+                "denied",
+                &id(),
+                json!({"operation":if write{"write"}else{"read"},"code":"policy_or_safety"}),
+            )?;
+            anyhow::bail!("access denied")
+        }
+    }
     fn admit_checked(
         &mut self,
         key: &str,
@@ -246,7 +284,7 @@ impl Core {
             },
         );
         Ok(
-            json!({"session_id":session,"capability":cap,"boot":self.boot,"path":path,"object_format":repo.object_format}),
+            json!({"session_id":session,"capability":cap,"boot":self.boot,"repository_id":repo_id,"path":path,"object_format":repo.object_format}),
         )
     }
     pub fn check(&mut self, cap: &str) -> Result<Value> {

@@ -58,7 +58,7 @@ impl Default for Config {
             git_gid: None,
             lookup_gid: None,
             public_ssh_host: "git.example.com".into(),
-            public_ssh_port: 2222,
+            public_ssh_port: 22,
             development: false,
             storage_boundary_confirmed: false,
             volume_id: None,

@@ -11,7 +11,9 @@ lookup_uid = 2002
 git_gid = 2001
 lookup_gid = 2002
 public_ssh_host = "git.example.com"
-public_ssh_port = 2222
+# Shared host SSH on port 22 uses packaging/sshd_git.conf; this is advertised
+# metadata, not a listener setting. Use 2222 for the separate legacy listener.
+public_ssh_port = 22
 development = false
 storage_boundary_confirmed = false
 # Set this to an operator-generated UUID written to DATA_ROOT/.volume-id on the

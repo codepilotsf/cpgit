@@ -13,14 +13,17 @@ proof of a working project quota; installation must verify the actual boundary.
 account's login shell. It accepts exactly `-c 'gitsvc-session KEY_UUID'`, reads the
 fixed `/etc/gitsvc/config.toml`, and invokes the dispatcher directly. No shell
 tokenizer interprets `SSH_ORIGINAL_COMMAND`. Only canonical upload/receive-pack
-commands and immutable routes are accepted. Native Git receives an argument
+commands and strictly validated repository routes are accepted. Friendly names
+resolve in the daemon to immutable UUIDs before the existing permission checks;
+the worker receives only the authorized UUID and canonical path. Native Git receives an argument
 vector and a clean environment; its ownership exception is restricted to the
 authorized, immutable repository path. Packing threads and cache sizes are
 explicitly bounded and configurable; Git protocol v2 has one allowlisted value.
 
 OpenSSH must have `AuthorizedKeysFile none`, the fixed lookup command and its
 separate account, and no competing `ForceCommand`. Authentication-only SSH prints
-an identification message and opens no shell. The supplied listener disables
+an identification message and opens no shell. The dedicated listener and shared
+listener's Git restrictions disable
 passwords, PTYs, startup files, forwarding, SFTP/SCP and obsolete RSA signatures.
 Admitted keys are parsed Ed25519 or RSA ≥3072 bits. Fingerprints remain globally
 unique after revocation. Comments never supply command options or identity.
@@ -59,6 +62,13 @@ interpreted as paths. Publication uses Linux `renameat2(RENAME_NOREPLACE)`, file
 and directory fsync, durable operation intents and restart reconciliation. Known
 incomplete stages can be retried; unknown directories stay inaccessible and are
 reported as quarantined in audit, without being adopted, moved or deleted.
+
+Clone names are unique, immutable policy records. Display-name changes do not
+change them, and archive/delete retain their reservation. New imports reserve a
+new name without inheriting the source identity or permissions. The version-2
+schema migration assigns names to all retained repositories in one audited
+transaction; a failure rolls back the names and migration version together.
+The legacy UUID route continues to resolve through the same admission checks.
 
 OS locks coordinate readers, writers, jobs and offline recovery. The policy mutex
 is released during expensive job/content analysis; hooks recheck policy after

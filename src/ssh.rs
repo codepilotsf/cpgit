@@ -13,7 +13,7 @@ use std::{
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct GitRequest {
-    pub repository_id: String,
+    pub repository_route: String,
     pub write: bool,
 }
 pub fn parse_command(command: &str) -> Result<Option<GitRequest>> {
@@ -40,18 +40,24 @@ pub fn parse_command(command: &str) -> Result<Option<GitRequest>> {
         route
     };
     let route = route.strip_prefix('/').unwrap_or(route);
-    let repository_id = route
-        .strip_prefix("repos/")
-        .and_then(|r| r.strip_suffix(".git"))
+    let repository_route = route
+        .strip_suffix(".git")
         .context("unsupported repository route")?;
     ensure!(
-        crate::valid_id(repository_id),
+        valid_route(repository_route),
         "unsupported repository route"
     );
     Ok(Some(GitRequest {
-        repository_id: repository_id.into(),
+        repository_route: repository_route.into(),
         write,
     }))
+}
+pub fn valid_route(route: &str) -> bool {
+    if let Some(id) = route.strip_prefix("repos/") {
+        crate::valid_id(id)
+    } else {
+        store::valid_clone_name(route)
+    }
 }
 pub fn forced_identity(command: &str) -> Result<&str> {
     let key = command
@@ -135,7 +141,7 @@ pub fn session(cfg: &Config, config_path: &Path, key: &str) -> Result<i32> {
         "POST",
         "/admit",
         None,
-        &json!({"key_id":key,"repository_id":request.repository_id,"write":request.write,"source_address":source}),
+        &json!({"key_id":key,"repository_route":request.repository_route,"write":request.write,"source_address":source}),
         None,
         None,
     )?;
@@ -144,8 +150,15 @@ pub fn session(cfg: &Config, config_path: &Path, key: &str) -> Result<i32> {
         .as_str()
         .context("invalid admission response")?;
     let result = (|| {
-        let _lock = git::lock(cfg, &request.repository_id, request.write)?;
-        let path = cfg.repo(&request.repository_id)?;
+        let repository_id = admission["repository_id"]
+            .as_str()
+            .context("invalid repository admission")?;
+        ensure!(
+            crate::valid_id(repository_id),
+            "invalid repository admission"
+        );
+        let _lock = git::lock(cfg, repository_id, request.write)?;
+        let path = cfg.repo(repository_id)?;
         ensure!(
             admission["path"].as_str() == path.to_str(),
             "invalid repository admission"
@@ -169,7 +182,7 @@ pub fn session(cfg: &Config, config_path: &Path, key: &str) -> Result<i32> {
         .stderr(Stdio::inherit());
         cmd.env("GITSVC_CONFIG", config_path)
             .env("GITSVC_CAPABILITY", cap)
-            .env("GITSVC_REPOSITORY", &request.repository_id);
+            .env("GITSVC_REPOSITORY", repository_id);
         if std::env::var("GIT_PROTOCOL").as_deref() == Ok("version=2") {
             cmd.env("GIT_PROTOCOL", "version=2");
         }

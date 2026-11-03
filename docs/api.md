@@ -26,9 +26,9 @@ regular, private, and owned by the operator. `status`, `stage`, `download`, `ini
 | `POST /v1/keys/ID/revoke` | Permanent tombstone; response distinguishes policy commit from remaining affected sessions. |
 | `POST /v1/tokens` | Admin: `user_id`, `scopes`, optional repository ID array `repositories`, optional Unix `expires_at`. Default expiry seven days. Secret returned once. |
 | `POST /v1/tokens/ID/revoke` | Service admin. Bootstrap/recovery tokens have no automatic expiry. |
-| `POST /v1/repositories` | Admin: `name`, optional `default_branch`, `object_format` (`sha1`/`sha256`), `quota_bytes`; idempotency key required. |
+| `POST /v1/repositories` | Admin: `name`, optional `clone_name`, `default_branch`, `object_format` (`sha1`/`sha256`), `quota_bytes`; idempotency key required. |
 | `GET /v1/repositories?after=ID&include_deleted=true` | Authorized metadata, at most 100 scanned records; follow `next_after` even if a filtered page is empty. |
-| `GET /v1/repositories/ID` | Authorized metadata, lifecycle, admission barrier, quota/measurement, version and immutable SSH URL. |
+| `GET /v1/repositories/ID` | Authorized metadata, lifecycle, admission barrier, quota/measurement, version, stable `clone_name` and `ssh_url`. |
 | `PATCH /v1/repositories/ID` | Admin role: optional `name`, `default_branch`; service admin only for `quota_bytes`. Expected version required. Default-branch changes return an operation and block admissions until coordinated. |
 | `GET /v1/repositories/ID/memberships` | Repository/service admin. |
 | `PUT /v1/repositories/ID/memberships` | Atomic `memberships: [{user_id, role}]` replacement; expected version. Roles: `reader`, `writer`, `admin`. No grant means deny. |
@@ -39,7 +39,7 @@ regular, private, and owned by the operator. `status`, `stage`, `download`, `ini
 | `POST /v1/repositories/ID/exports` | Repository/service admin; active or archived; returns operation. |
 | `GET /v1/exports/OP/content?offset=N` | Authorized download: JSON containing manifest, base64 data, `next_offset`, `eof`. Each chunk is at most 512 KiB; permission is checked each time. |
 | `POST /v1/uploads` | Admin/local CLI registration of an opaque `upload_id` and validated `manifest`; API never accepts a filesystem pathname or URL. |
-| `POST /v1/imports` | Admin: registered `upload_id`, optional `quota_bytes`; imports into a new repository only. |
+| `POST /v1/imports` | Admin: registered `upload_id`, optional `clone_name`, `quota_bytes`; imports into a new repository only. |
 | `GET /v1/operations/ID` | Authorized progress, status, bounded error code and artifact ID. |
 | `POST /v1/repositories/ID/maintenance` | Service admin: `mode` = `check` or `repack`; coordinated explicit job. No aggressive GC or prune. |
 | `POST /v1/emergency-denies` | Service admin: `target_type` (`user`, `key`, `repository`), `target_id`, `reason`. Deny only. |
@@ -75,6 +75,35 @@ without an authorized download chunk; a chunk refreshes that idle lease. This is
 a conservative extension of the plan's completion-based expiry to protect long
 downloads. Staging/import artifacts are retained for explicit operator inspection
 and retry, not removed merely because they are old.
+
+## Clone names and URLs
+
+Create/import responses include `clone_name`; repository detail/list responses
+also include `ssh_url`, for example `ssh://git@git.example.com/cpgit.git`.
+The public SSH endpoint defaults to port 22. An explicitly configured different
+port is included in the URL. This configuration advertises the endpoint; it does
+not configure or move OpenSSH listeners.
+
+`clone_name` accepts 1–80 lowercase ASCII letters, digits and hyphens, starting
+and ending with a letter or digit. Supply the name without `/` or `.git`.
+An invalid name returns 422; an explicitly requested reserved name returns 409.
+If omitted, the service converts the display name to lowercase ASCII words joined
+by hyphens, truncates the base to 64 characters, and uses `repository` when no ASCII
+word remains. Collisions get `-2`, `-3`, etc. This also applies to new imports.
+
+Clone names cannot be patched or reused, including after delete or failed
+provisioning. Changing `name` updates only the display name. The immutable UUID
+remains the management identifier and storage identity. Both `/NAME.git` and the
+legacy `/repos/UUID.git` SSH route resolve through current permissions and lifecycle
+checks. Git's `git@HOST:NAME.git` shorthand also works; its colon separates the
+host from the path and implies the default SSH port unless client configuration
+overrides it.
+
+Upgrading a version-1 database assigns names to all retained repositories in
+`created_at,id` order, including archived/deleted/error records, and audits each
+assignment. The migration is atomic and does not move storage, update remotes or
+change grants. Inspect the returned names after upgrade rather than assuming a
+particular duplicate display name won the unsuffixed route.
 
 ## Portable artifacts
 

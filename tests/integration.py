@@ -139,6 +139,18 @@ def integration(root):
     sshd=None
     try:
         repo=s.provision()
+        metadata=s.request('GET','/v1/repositories/'+repo)
+        assert metadata['clone_name']=='disposable'
+        assert metadata['ssh_url']=='ssh://git@git.example.com/disposable.git'
+        current=s.request('PATCH','/v1/repositories/'+repo,{'name':'New display name'},version=metadata['version'])
+        assert s.request('GET','/v1/repositories/'+repo)['ssh_url']==metadata['ssh_url']
+        for name in ['../escape','Uppercase','name.git','-bad','bad-','a/b','a%2fb','', 'x'*81]:
+            s.api('POST','/v1/repositories',{'name':'Invalid route','clone_name':name},key=str(uuid.uuid4()),expected=422)
+        s.api('POST','/v1/repositories',{'name':'Conflicting route','clone_name':'disposable'},key=str(uuid.uuid4()),expected=409)
+        s.api('POST','/v1/repositories',{'name':'Wrong type','clone_name':1},key=str(uuid.uuid4()),expected=422)
+        s.api('PATCH','/v1/repositories/'+repo,{'clone_name':'replacement'},version=current['version'],expected=422)
+        named=s.provision('Different display',clone_name='cpgit')
+        assert s.request('GET','/v1/repositories/'+named)['clone_name']=='cpgit'
         writer,wkey,wpath=s.identity('writer')
         reader,rkey,rpath=s.identity('reader')
         outsider,okey,opath=s.identity('outsider')
@@ -165,6 +177,10 @@ def integration(root):
         with socket.socket() as listener:
             listener.bind(('127.0.0.1',0));port=listener.getsockname()[1]
         sshcfg=root/'sshd_config'
+        shared=((ROOT/'packaging/sshd_git.conf').read_text()
+                .replace('Match User git', 'Match User '+getpass.getuser())
+                .replace('/usr/local/bin/gitsvc authorized-key %t %k',f'/usr/bin/env {BIN} --config {s.cfg} authorized-key %t %k')
+                .replace('AuthorizedKeysCommandUser gitlookup','AuthorizedKeysCommandUser '+getpass.getuser()))
         sshcfg.write_text(f'''Port {port}
 ListenAddress 127.0.0.1
 HostKey {hostkey}
@@ -188,7 +204,11 @@ PermitUserRC no
 PermitUserEnvironment no
 SetEnv PATH={bindir}:/usr/bin:/bin
 LogLevel VERBOSE
-''')
+'''+shared)
+        s.stop()
+        with s.cfg.open('a') as config:config.write(f'public_ssh_port = {port}\n')
+        s.start()
+        assert s.request('GET','/v1/repositories/'+repo)['ssh_url']==f'ssh://git@git.example.com:{port}/disposable.git'
         run(['/usr/sbin/sshd','-t','-f',sshcfg])
         sshlog=open(root/'ssh.log','w+')
         sshd=subprocess.Popen(['/usr/sbin/sshd','-D','-e','-f',str(sshcfg)],stdout=sshlog,stderr=sshlog)
@@ -205,7 +225,8 @@ LogLevel VERBOSE
         env=os.environ.copy()
         def git_env(key):
             return {**env,'GIT_SSH_COMMAND':shlex.join([*options,'-i',str(key)])}
-        url=f'ssh://{target}:{port}/repos/{repo}.git'
+        url=f'ssh://{target}:{port}/disposable.git'
+        legacy_url=f'ssh://{target}:{port}/repos/{repo}.git'
         work=root/'work';run(['git','init','-b','main',work]);run(['git','config','user.name','Test'],cwd=work);run(['git','config','user.email','test@example.invalid'],cwd=work)
         (work/'file').write_text('first\n');run(['git','add','.'],cwd=work);run(['git','commit','-m','first'],cwd=work)
         run(['git','remote','add','origin',url],cwd=work)
@@ -213,6 +234,9 @@ LogLevel VERBOSE
         run(['git','tag','-a','v1','-m','annotated'],cwd=work)
         run(['git','push','origin','v1'],cwd=work,env=git_env(wpath))
         run(['git','clone',url,root/'reader-clone'],env=git_env(rpath))
+        assert run(['git','ls-remote',url],env=git_env(rpath)).stdout==run(['git','ls-remote',legacy_url],env=git_env(rpath)).stdout
+        assert run(['git','ls-remote',f'{target}:disposable.git'],env=git_env(rpath)).stdout==run(['git','ls-remote',url],env=git_env(rpath)).stdout
+        run(['git','ls-remote',f'ssh://{target}:{port}/unknown.git'],env=git_env(rpath),ok=False)
         run(['git','push','origin','HEAD:refs/heads/reader-denied'],cwd=work,env=git_env(rpath),ok=False)
         run(['git','ls-remote',url],env=git_env(opath),ok=False)
         print('PASS: real SSH key lookup, forced-command parser, push, clone, reader denial, nonmember denial',flush=True)
@@ -257,17 +281,22 @@ LogLevel VERBOSE
         run(['git','push','origin','HEAD:refs/heads/archived-denied'],cwd=work,env=git_env(wpath),ok=False)
         s.transition(repo,'delete')
         run(['git','ls-remote',url],env=git_env(rpath),ok=False)
+        run(['git','ls-remote',legacy_url],env=git_env(rpath),ok=False)
+        s.api('POST','/v1/repositories',{'name':'Reuse deleted','clone_name':'disposable'},key=str(uuid.uuid4()),expected=409)
         s.transition(repo,'restore')
         assert s.request('GET','/v1/repositories/'+repo)['state']=='archived'
         s.transition(repo,'unarchive')
+        assert s.request('GET','/v1/repositories/'+repo)['clone_name']=='disposable'
         print('PASS: blob rejection, ref deletion, archive/delete/restore, current permissions',flush=True)
 
         export=s.request('POST',f'/v1/repositories/{repo}/exports',key=str(uuid.uuid4()))['operation_id'];s.wait(export)
         dest=root/'export';s.cli('download',export,dest,'--token-file',s.token_file)
         staged=json.loads(s.cli('stage',dest/'bundle',dest/'manifest.json','--token-file',s.token_file).stdout)
-        imported=s.request('POST','/v1/imports',{'upload_id':staged['upload_id']},key=str(uuid.uuid4()));s.wait(imported['operation_id'])
+        s.api('POST','/v1/imports',{'upload_id':staged['upload_id'],'clone_name':'disposable'},key=str(uuid.uuid4()),expected=409)
+        imported=s.request('POST','/v1/imports',{'upload_id':staged['upload_id'],'clone_name':'imported-project'},key=str(uuid.uuid4()));s.wait(imported['operation_id'])
         repo2=imported['repository_id'];s.acl(repo2,[(reader,'reader')])
-        url2=f'ssh://{target}:{port}/repos/{repo2}.git'
+        assert s.request('GET','/v1/repositories/'+repo2)['clone_name']=='imported-project'
+        url2=f'ssh://{target}:{port}/imported-project.git'
         refs1=run(['git','ls-remote',url],env=git_env(rpath)).stdout
         refs2=run(['git','ls-remote',url2],env=git_env(rpath)).stdout
         assert refs1==refs2,(refs1,refs2)
