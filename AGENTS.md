@@ -42,6 +42,11 @@ The owner selected `cpgit` as the first live copy, with GitLab and existing remo
 preserved. It is active at immutable ID `cbf31b3e-15b7-401c-8eb9-fc35779cc785`,
 and Sean has repository-admin membership. Read
 `docs/deployments/2026-11-03-cpgit-import.md` before further target work.
-Other live imports, primary-repository cutover and client-remote changes remain
-pending owner direction. Do not install automatic mirroring or change the current
-GitLab origin. Never print the private operator token.
+The owner subsequently chose to keep development of `cpgit` on GitLab during early
+development and use other projects for ongoing CP Git testing. Keep this checkout's
+GitLab `origin` and upstream unchanged; deliver normal cpgit development commits to
+GitLab only. Retain the existing CP Git copy as the previously verified snapshot;
+do not keep pushing development changes to it or delete it without direction.
+The next test project is awaiting selection. Other live imports, primary-repository
+cutover and client-remote changes remain pending owner direction. Do not install
+automatic mirroring. Never print the private operator token.

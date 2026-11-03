@@ -1,5 +1,9 @@
 # First live cpgit copy, 3 November 2026
 
+The owner subsequently chose to keep `cpgit` development on GitLab and use other
+projects for ongoing CP Git testing. The copy below remains the verified initial
+snapshot; see the early-development decision at the end of this record.
+
 The owner selected `cpgit` in the repository question and directed the import to
 proceed. This authorized a live copy while preserving GitLab and existing client
 remotes. The repository is active at:
@@ -61,3 +65,14 @@ This is a one-time copy and delivery, with no background mirroring or automatic
 dual push. Selecting a new primary, changing client remotes and importing other
 repositories remain separate owner decisions. `codepilot/zia-mapper` remains
 excluded.
+
+## Early-development hosting decision
+
+The owner chose GitLab as the development home for `cpgit` during early development.
+The existing checkout's `origin` and `main` upstream already point there and were
+left unchanged. Normal development delivery continues to GitLab only. The CP Git
+copy is retained at the last verified delivery commit `af551711198f1b59ab74ee2cc71b0dce34bd8eb7`;
+it will not receive ongoing development pushes or automatic synchronization.
+Other projects will be used for CP Git testing, with the next project awaiting
+selection. No repository lifecycle, data, key or permission was changed by this
+hosting decision.
