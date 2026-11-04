@@ -1,5 +1,9 @@
 # Verification record
 
+The latest owner-authorized target upgrade is recorded in
+[the 4 November deployment report](deployments/2026-11-04-friendly-urls.md).
+Preparation-only statements below describe the earlier candidates.
+
 Local runs: 2–3 November 2026, Ubuntu 26.04.1 x86_64, Rust 1.99.1, Git 2.53.0,
 OpenSSH 10.2p1, bundled SQLite 3.54.1. All data/keys/tokens used by checks are
 disposable. Local tests do not alter production state. The separately authorized droplet
@@ -88,8 +92,8 @@ confirmed ref-update audit and the final self-contained export all pass. Origina
 checkout remotes are preserved. See [the test record](deployments/2026-11-03-gestalt-haus-test.md).
 
 No complete
-all-project migration report, nonempty SHA-256 target rehearsal, or Hub adapter has
-been delivered. The approved source for this rehearsal was only codepilot-website.
+all-project migration report or nonempty SHA-256 target rehearsal has been
+delivered. The approved source for this rehearsal was only codepilot-website.
 Local tests continue to cover empty SHA-256 portability and ordinary SHA-1 history.
 
 All final local checks pass. The stock deployment template still deliberately
@@ -123,8 +127,8 @@ and confirms Git's public-key-only policy and disabled PTY/forwarding. Real SSH
 integration runs on an unprivileged ephemeral port, with the existing rootless
 login-launcher substitution. It does not establish port-22 target acceptance.
 
-The activated droplet, live policy/binary, listener configuration, host keys and
-client remotes were not changed. Separate-UID shared-listener login, actual admin
+During this preparation run, the activated droplet, live policy/binary, listener
+configuration, host keys and client remotes were not changed. Separate-UID shared-listener login, actual admin
 access, host-key handling, PAM/session cgroups, combined worker/daemon resource
 limits and external port-22 clone/push remain target deployment checks described
 in [operations](operations.md#shared-ssh-on-port-22). Earlier dedicated-listener
@@ -152,3 +156,35 @@ the live target. A read-only native `sshd -t`/`-T` comparison of the proposed
 Git-only Match rules against the actual target configuration passes and preserves
 every effective root and cpgit-bridge setting. This is configuration evidence,
 not deployment or shared-worker-cgroup acceptance.
+
+## Live named URLs and Hub deployment, 4 November 2026
+
+The owner subsequently authorized deployment. The Git binary/bridge and Hub are
+now deployed; schema 3 assigns readable URLs to all three active repositories.
+External port-22 named reads and legacy port-2222 UUID reads return the original
+refs for each. A fresh Gestalt Haus clone, strict native integrity check and a
+disposable branch push/deletion pass with actual confirmed ref-update audits.
+Final direct ref maps match the pre-upgrade maps, including the retained cpgit
+snapshot. No existing checkout remote was changed.
+
+The deployed Hub container's real bridge inventory contains the canonical URLs.
+Its repository editor successfully renamed Gestalt Haus to a temporary named
+route; external SSH accepted it and rejected the previous name. A second editor
+request restored `gestalt-haus-test`, after which that address worked and the
+temporary name was retired. Both edits used fresh versions and generated
+completed repository-update audits. The metadata migration is present, and the
+new release passes public HTTPS `/up`. No production login/OTP was created for
+browser testing; browser coverage is the local authenticated journey recorded in
+the deployment report.
+
+Fresh Git-host administrative SSH works. Native SSH config validation and full
+effective root/bridge policy comparison pass. Shared-listener command, PTY,
+SFTP, forwarding and unenrolled-key denials pass. A real Git worker enters the
+bounded UID session scope, the parent memory/CPU/task ceilings are observed,
+logout preserves daemon readiness, and filesystem separation checks pass.
+Units are active/enabled with persistent configuration. A reboot, live resource
+exhaustion/failure injection and new live reader/revocation/lifecycle scenarios
+were not performed. Those permission/lifecycle cases remain covered by the final
+disposable integration suite; earlier dedicated-listener target evidence is
+separate. See the [deployment report](deployments/2026-11-04-friendly-urls.md)
+and its machine-readable evidence for exact versions, limits and audit IDs.
