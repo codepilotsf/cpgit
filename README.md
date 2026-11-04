@@ -67,9 +67,10 @@ reserved through archive and delete. Explicitly changing a clone name retires
 its previous named address; changing only the display name keeps the URL. Internal
 storage still uses immutable UUIDs, and existing `/repos/UUID.git` URLs continue to work. Port 22 is omitted;
 other configured ports remain explicit. The
-[shared SSH configuration](docs/operations.md#shared-ssh-on-port-22) prepares port
-22 for both Git and administration. The live droplet still uses its previously
-verified port 2222 until a separately authorized deployment applies these changes.
+[shared SSH configuration](docs/operations.md#shared-ssh-on-port-22) serves Git
+and administration on port 22. The owner-authorized
+[live upgrade](docs/deployments/2026-11-04-friendly-urls.md) verified the three
+active named routes and retained the port-2222 listener for existing UUID URLs.
 
 Archive preserves reads and blocks writes. Soft delete blocks all Git access while
 retaining storage and the route. Restore returns to archived. Current keys,
@@ -94,7 +95,11 @@ synchronization. See the [live repository record](docs/deployments/2026-11-03-cp
 [activation record](docs/deployments/2026-11-03-public-activation.md) and
 [personal access record](docs/deployments/2026-11-03-personal-key.md).
 
-Hub integration remains a later adapter; no Hub endpoint or model is assumed.
+CodePilot Hub now displays the named URLs and lets its owner and current
+repository admins edit repository names and clone names. Hub delegates to the
+private management bridge; the service rechecks a repository admin's current
+authority inside the mutation transaction. See the
+[deployment record](docs/deployments/2026-11-04-friendly-urls.md) for live evidence.
 
 The supplied [build plan](git-service-build-plan.md) is preserved unchanged.
 [Findings](docs/findings.md), [security boundaries](docs/security.md), and

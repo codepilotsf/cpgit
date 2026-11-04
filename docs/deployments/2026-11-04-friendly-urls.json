@@ -1,0 +1,282 @@
+{
+  "approved_by_owner": true,
+  "git_source_commit": "41388a5a001eeac57899903f2f65c27ed6c49251",
+  "hub_source_commit": "639841090902bc3d22905a325dceeb18bd837db7",
+  "binary_sha256": "c3a9b380aaea1cf53f255bfc2d7210cf34bb3fcf9eab97d936fc00357536828c",
+  "schema_before": 1,
+  "refs_before": {
+    "0d0c8cf1-a3f5-4d82-b0aa-d7878b0b3983": [
+      "refs/heads/main f8f8f9d85dd7f3ae402abcf485a89f4a1f92b47c"
+    ],
+    "a58fbd38-9fa8-442b-b9cf-162ef69bb1cb": [
+      "refs/heads/main db221dfd07c81a985923d8279a34d152eafed77c"
+    ],
+    "cbf31b3e-15b7-401c-8eb9-fc35779cc785": [
+      "refs/heads/main af551711198f1b59ab74ee2cc71b0dce34bd8eb7",
+      "refs/heads/validate/droplet-rehearsal b7a5b521c38a30cc63569a98cf7f34fd1a7edd53"
+    ]
+  },
+  "ssh_config_sha256_before": "fd04232601c216bd889004f269a63c7e2cb99b70db635b5674ac1c0abba8c966",
+  "phase": "complete",
+  "active_repositories": [
+    {
+      "id": "0d0c8cf1-a3f5-4d82-b0aa-d7878b0b3983",
+      "name": "Hub integration verification 2026-11-03",
+      "clone_name": "hub-integration-verification-2026-11-03",
+      "ssh_url": "ssh://git@git.codepilot.com/hub-integration-verification-2026-11-03.git",
+      "state": "active"
+    },
+    {
+      "id": "a58fbd38-9fa8-442b-b9cf-162ef69bb1cb",
+      "name": "Gestalt Haus test",
+      "clone_name": "gestalt-haus-test",
+      "ssh_url": "ssh://git@git.codepilot.com/gestalt-haus-test.git",
+      "state": "active"
+    },
+    {
+      "id": "cbf31b3e-15b7-401c-8eb9-fc35779cc785",
+      "name": "cpgit",
+      "clone_name": "cpgit",
+      "ssh_url": "ssh://git@git.codepilot.com/cpgit.git",
+      "state": "active"
+    }
+  ],
+  "ready": {
+    "policy_revision": 186,
+    "ready": true,
+    "sessions": 0,
+    "sqlite": "3.54.1",
+    "storage": {
+      "development": false,
+      "floor_bytes": 5368709120,
+      "free_bytes": 17800826880,
+      "free_inodes": 1310255,
+      "hard_boundary_confirmed": true,
+      "reserved_bytes": 0,
+      "total_bytes": 20957446144
+    }
+  },
+  "refs_unchanged": true,
+  "shared_pam": "cpgit-sshd",
+  "shared_slice": "user-994.slice",
+  "ssh_config_sha256_shared": "c2e68735c1917c1d0206ab0130bf673dd142622c8361b5b0435cf14078a20ce9",
+  "shared_parent_memory_max": 671088640,
+  "shared_parent_tasks_max": 256,
+  "admin_effective_policy_unchanged": true,
+  "shared_worker_cgroup_verified": true,
+  "admin_ssh_verified": true,
+  "logout_ready_verified": true,
+  "completed_at": "2026-11-04T00:18:56Z",
+  "schema_after": 3,
+  "hub_deployed_commit": "ea8d8289ec8ce5d8f1a2bba5b882086c004fd6ec",
+  "git_main_commit": "f9eb4db36aae2356a5c6566deefe75b88db0aa02",
+  "hub_live_rename_verified": true,
+  "hub_rename_audits": [
+    {
+      "id": 415,
+      "actor": "17bfab09-2dca-483f-abad-cc352a97ee48",
+      "action": "repository.update",
+      "result": "completed",
+      "details": {
+        "clone_name": "gestalt-haus-test",
+        "name": "Gestalt Haus test",
+        "previous_clone_name": "gestalt-haus-test-verify-20261104-e4b598be",
+        "quota_bytes": null
+      }
+    },
+    {
+      "id": 411,
+      "actor": "17bfab09-2dca-483f-abad-cc352a97ee48",
+      "action": "repository.update",
+      "result": "completed",
+      "details": {
+        "clone_name": "gestalt-haus-test-verify-20261104-e4b598be",
+        "name": "Gestalt Haus test",
+        "previous_clone_name": "gestalt-haus-test",
+        "quota_bytes": null
+      }
+    }
+  ],
+  "final_resources": {
+    "memory.max": "671088640",
+    "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0",
+    "pids.max": "256",
+    "cpu.max": "100000 100000"
+  },
+  "excluded_error_record_unchanged": true,
+  "external_shared_ssh": {
+    "cpgit": {
+      "named_and_legacy_refs_match": true,
+      "refs": [
+        "af551711198f1b59ab74ee2cc71b0dce34bd8eb7\tHEAD",
+        "af551711198f1b59ab74ee2cc71b0dce34bd8eb7\trefs/heads/main",
+        "b7a5b521c38a30cc63569a98cf7f34fd1a7edd53\trefs/heads/validate/droplet-rehearsal"
+      ]
+    },
+    "gestalt-haus-test": {
+      "named_and_legacy_refs_match": true,
+      "refs": [
+        "db221dfd07c81a985923d8279a34d152eafed77c\tHEAD",
+        "db221dfd07c81a985923d8279a34d152eafed77c\trefs/heads/main"
+      ]
+    },
+    "hub-integration-verification-2026-11-03": {
+      "named_and_legacy_refs_match": true,
+      "refs": [
+        "f8f8f9d85dd7f3ae402abcf485a89f4a1f92b47c\tHEAD",
+        "f8f8f9d85dd7f3ae402abcf485a89f4a1f92b47c\trefs/heads/main"
+      ]
+    },
+    "shared_worker_boundary": {
+      "workers": [
+        {
+          "pid": 37795,
+          "cgroup": "/user.slice/user-994.slice/session-364.scope"
+        }
+      ],
+      "memory_max": "671088640",
+      "tasks_max": "256",
+      "cpu_max": "100000 100000"
+    },
+    "after_session_logout": {
+      "ready": true,
+      "sessions": 0,
+      "units_active": true
+    }
+  },
+  "native_push": {
+    "url": "ssh://git@git.codepilot.com/gestalt-haus-test.git",
+    "ref": "refs/heads/verify/friendly-urls-20261104-e4b598be",
+    "oid": "1df4a75ffafe0de723fda129e6f9971cb74c362f",
+    "parent": "db221dfd07c81a985923d8279a34d152eafed77c",
+    "baseline_refs": [
+      "db221dfd07c81a985923d8279a34d152eafed77c\tHEAD",
+      "db221dfd07c81a985923d8279a34d152eafed77c\trefs/heads/main"
+    ],
+    "phase": "verified-and-disposable-ref-removed",
+    "clone_and_fsck_passed": true,
+    "original_refs_preserved": true
+  },
+  "audit_and_filesystem_permissions": {
+    "ref_updates": [
+      {
+        "id": 405,
+        "actor": "c94936e2-45e5-4b96-b6a9-16b69c5aa12c",
+        "result": "confirmed",
+        "details": {
+          "new": "0000000000000000000000000000000000000000",
+          "old": "1df4a75ffafe0de723fda129e6f9971cb74c362f",
+          "ref": "refs/heads/verify/friendly-urls-20261104-e4b598be"
+        }
+      },
+      {
+        "id": 399,
+        "actor": "c94936e2-45e5-4b96-b6a9-16b69c5aa12c",
+        "result": "confirmed",
+        "details": {
+          "new": "1df4a75ffafe0de723fda129e6f9971cb74c362f",
+          "old": "0000000000000000000000000000000000000000",
+          "ref": "refs/heads/verify/friendly-urls-20261104-e4b598be"
+        }
+      }
+    ],
+    "os_boundary_denials": {
+      "git:/var/lib/gitsvc/control/service.sqlite3:-r": true,
+      "gitlookup:/var/lib/gitsvc/repos:-r": true,
+      "git:/usr/local/libexec/gitsvc/hooks:-w": true,
+      "git:/etc/gitsvc/config.toml:-w": true,
+      "git:/usr/local/bin/gitsvc:-w": true,
+      "gitlookup:/etc/gitsvc/hub-token:-r": true
+    },
+    "memory_events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0\n",
+    "pids_max": "256"
+  },
+  "ssh_denials": {
+    "command": {
+      "denied": true,
+      "exit_code": 1
+    },
+    "pty": {
+      "denied": true,
+      "exit_code": 255
+    },
+    "sftp": {
+      "denied": true,
+      "exit_code": 1
+    },
+    "forwarding": {
+      "denied": true,
+      "exit_code": 255
+    },
+    "no_key": {
+      "denied": true,
+      "exit_code": 255
+    }
+  },
+  "hub_live": {
+    "phase": "verified-original-restored",
+    "hub_before": {
+      "version": "ea8d8289ec8ce5d8f1a2bba5b882086c004fd6ec",
+      "repositories": [
+        {
+          "id": "0d0c8cf1-a3f5-4d82-b0aa-d7878b0b3983",
+          "name": "Hub integration verification 2026-11-03",
+          "clone_name": "hub-integration-verification-2026-11-03",
+          "ssh_url": "ssh://git@git.codepilot.com/hub-integration-verification-2026-11-03.git",
+          "state": "active",
+          "version": 3
+        },
+        {
+          "id": "a58fbd38-9fa8-442b-b9cf-162ef69bb1cb",
+          "name": "Gestalt Haus test",
+          "clone_name": "gestalt-haus-test",
+          "ssh_url": "ssh://git@git.codepilot.com/gestalt-haus-test.git",
+          "state": "active",
+          "version": 3
+        },
+        {
+          "id": "cbf31b3e-15b7-401c-8eb9-fc35779cc785",
+          "name": "cpgit",
+          "clone_name": "cpgit",
+          "ssh_url": "ssh://git@git.codepilot.com/cpgit.git",
+          "state": "active",
+          "version": 3
+        }
+      ],
+      "metadata_migration": true
+    },
+    "temporary_name": "gestalt-haus-test-verify-20261104-e4b598be",
+    "original_name": "gestalt-haus-test",
+    "renamed": {
+      "id": "a58fbd38-9fa8-442b-b9cf-162ef69bb1cb",
+      "name": "Gestalt Haus test",
+      "clone_name": "gestalt-haus-test-verify-20261104-e4b598be",
+      "ssh_url": "ssh://git@git.codepilot.com/gestalt-haus-test-verify-20261104-e4b598be.git",
+      "version": 4
+    },
+    "temporary_route_refs_match": true,
+    "previous_named_route_denied": true,
+    "restored": {
+      "id": "a58fbd38-9fa8-442b-b9cf-162ef69bb1cb",
+      "name": "Gestalt Haus test",
+      "clone_name": "gestalt-haus-test",
+      "ssh_url": "ssh://git@git.codepilot.com/gestalt-haus-test.git",
+      "version": 5
+    },
+    "original_refs_preserved": true,
+    "temporary_named_route_retired": true
+  },
+  "hub_https_health_status": 200,
+  "hub_image_manifest_digest": "sha256:790756566df98c5f524d70351150ceb151200c9c8ef34dd111beb603065b1ba8",
+  "production_browser_login_performed": false,
+  "codepilot_com_modified": false,
+  "codepilot_com_login_probe": "host-key verification stopped connection; no trusted entry in workspace",
+  "not_performed": [
+    "host reboot",
+    "live resource exhaustion/failure injection",
+    "new live reader/revocation/lifecycle scenarios",
+    "production OTP/session creation",
+    "existing client remote changes",
+    "source data imports or mirroring"
+  ]
+}

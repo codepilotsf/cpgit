@@ -2,7 +2,8 @@
 
 Read `README.md`, `docs/security.md`, `docs/verification.md`, and the preserved
 `git-service-build-plan.md` before changing the service. The owner approved the
-standalone plan and its proposed defaults. Hub integration is a separate phase.
+standalone plan and its proposed defaults. Hub integration lives in its separate
+repository and communicates through the restricted management bridge.
 
 - Use native Git and OpenSSH. Do not introduce a Git protocol implementation,
   embedded SSH server, web GUI, backups, deploy keys or a general job platform.
@@ -27,14 +28,20 @@ needs it; do not install or copy it into this repository.
 ## Authorized target context
 
 `git.codepilot.com` is the owner-supplied droplet. After the isolated rehearsal,
-the owner explicitly authorized public Git SSH on port 2222. The listener is
-active on IPv4 and both units are enabled at boot; administrative SSH on 22
-remains separate. Management stays Unix-socket-only. Do not run the disposable
+the owner explicitly authorized public Git SSH on port 2222, then the named-URL
+upgrade and shared Git/administrative SSH on port 22. Both listeners are active;
+port 2222 remains for existing UUID URLs. Git-only Match rules preserve the
+administrative policy. Management stays Unix-socket-only. Do not run the disposable
 deployment/failure tests or rehearsal installer against this activated service.
 The approved memory-rehearsal source was `sean-schertell/codepilot-website`. The owner
 explicitly excluded `codepilot/zia-mapper`; do not copy it again or add an import
 exception for it. Read `docs/rehearsals/2026-11-03-droplet.md` before target work.
-Read `docs/deployments/2026-11-03-public-activation.md` for current target state.
+Read `docs/deployments/2026-11-03-public-activation.md` for the original activation
+and `docs/deployments/2026-11-04-friendly-urls.md` for current target state, shared
+PAM/session limits, deployed Hub version and rollback constraints. Hub owner and
+current repository admins can edit display/clone names; an old named address
+retires on rename, while UUID access and immutable storage remain. Do not restore
+aliases or change that ownership policy without owner direction.
 The owner approved enrolling the existing GitLab key `sean@Seans-MacBook-Air.local`
 for the regular `Sean Schertell` identity; signed external SSH authentication is
 verified. See `docs/deployments/2026-11-03-personal-key.md` before identity changes.
