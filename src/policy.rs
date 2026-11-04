@@ -170,7 +170,7 @@ impl Core {
         } else {
             self.db
                 .query_row(
-                    "SELECT repository_id FROM repository_routes WHERE name=?",
+                    "SELECT repository_id FROM repository_routes WHERE name=? AND active=1",
                     [route],
                     |r| r.get::<_, String>(0),
                 )

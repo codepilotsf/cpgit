@@ -128,10 +128,11 @@ Never run the disposable rehearsal installer or failure tests on the live servic
 ## Friendly-route upgrade
 
 With deployment authorized, drain Git access and stop the daemon/workers before
-installing the new binary. Its first policy open atomically upgrades schema 1 to
-2 and records the stable clone-name assignments. Inspect repository detail/list
+installing the new binary. Its first policy open upgrades schema 1 to 3 in audited
+migration transactions and records clone names and their permanent ownership.
+Inspect repository detail/list
 responses and the `repository.clone_name` audit events. Storage UUIDs, permissions,
-refs and legacy routes remain intact. The old binary rejects schema 2; do not
+refs and legacy routes remain intact. Older binaries reject schema 3; do not
 attempt a downgrade by deleting route records or editing migration versions.
 Listener rollback can retain the new binary and old URLs without a database downgrade.
 

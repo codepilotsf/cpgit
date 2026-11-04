@@ -148,7 +148,7 @@ def integration(root):
             s.api('POST','/v1/repositories',{'name':'Invalid route','clone_name':name},key=str(uuid.uuid4()),expected=422)
         s.api('POST','/v1/repositories',{'name':'Conflicting route','clone_name':'disposable'},key=str(uuid.uuid4()),expected=409)
         s.api('POST','/v1/repositories',{'name':'Wrong type','clone_name':1},key=str(uuid.uuid4()),expected=422)
-        s.api('PATCH','/v1/repositories/'+repo,{'clone_name':'replacement'},version=current['version'],expected=422)
+        s.api('PATCH','/v1/repositories/'+repo,{'clone_name':'invalid/path'},version=current['version'],expected=422)
         named=s.provision('Different display',clone_name='cpgit')
         assert s.request('GET','/v1/repositories/'+named)['clone_name']=='cpgit'
         writer,wkey,wpath=s.identity('writer')
@@ -239,6 +239,32 @@ LogLevel VERBOSE
         run(['git','ls-remote',f'ssh://{target}:{port}/unknown.git'],env=git_env(rpath),ok=False)
         run(['git','push','origin','HEAD:refs/heads/reader-denied'],cwd=work,env=git_env(rpath),ok=False)
         run(['git','ls-remote',url],env=git_env(opath),ok=False)
+        # Rename the actual route without changing repository identity or grants.
+        current=s.request('GET','/v1/repositories/'+repo)
+        # A privileged bridge may delegate only to a current, enabled repo admin.
+        s.api('PATCH','/v1/repositories/'+repo,{'clone_name':'writer-must-not-rename','acting_user_id':writer},version=current['version'],expected=404)
+        s.acl(repo,[(writer,'admin'),(reader,'reader')])
+        current=s.request('GET','/v1/repositories/'+repo)
+        repo_admin_token=s.request('POST','/v1/tokens',{'user_id':writer,'scopes':['manage'],'repositories':[repo]})['token']
+        s.api('PATCH','/v1/repositories/'+repo,{'clone_name':'must-not-delegate','acting_user_id':writer},version=current['version'],token=repo_admin_token,expected=403)
+        s.request('PATCH','/v1/users/'+writer,{'enabled':False},version=1)
+        s.api('PATCH','/v1/repositories/'+repo,{'clone_name':'disabled-must-not-rename','acting_user_id':writer},version=current['version'],expected=404)
+        s.request('PATCH','/v1/users/'+writer,{'enabled':True},version=2)
+        actor_deny=s.request('POST','/v1/emergency-denies',{'target_type':'user','target_id':writer,'reason':'rename actor test'})['id']
+        s.api('PATCH','/v1/repositories/'+repo,{'clone_name':'denied-must-not-rename','acting_user_id':writer},version=current['version'],expected=404)
+        s.request('POST',f'/v1/emergency-denies/{actor_deny}/clear')
+        s.api('PATCH','/v1/repositories/'+repo,{'name':'Must roll back','clone_name':'cpgit'},version=current['version'],expected=409)
+        assert s.request('GET','/v1/repositories/'+repo)['name']==current['name']
+        s.api('PATCH','/v1/repositories/'+repo,{'clone_name':'stale-route'},version=current['version']-1,expected=412)
+        s.request('PATCH','/v1/repositories/'+repo,{'name':'Edited display name','clone_name':'renamed-project','acting_user_id':writer},version=current['version'])
+        s.acl(repo,[(writer,'writer'),(reader,'reader')])
+        old_url=url
+        url=f'ssh://{target}:{port}/renamed-project.git'
+        run(['git','ls-remote',old_url],env=git_env(rpath),ok=False)
+        assert run(['git','ls-remote',url],env=git_env(rpath)).stdout==run(['git','ls-remote',legacy_url],env=git_env(rpath)).stdout
+        run(['git','remote','set-url','origin',url],cwd=work)
+        assert s.request('GET','/v1/repositories/'+repo)['name']=='Edited display name'
+        print('PASS: versioned rename retires old named route, preserves UUID access and rejects collisions',flush=True)
         print('PASS: real SSH key lookup, forced-command parser, push, clone, reader denial, nonmember denial',flush=True)
 
         # Push limits reject new content, while force updates and deletion remain allowed.
@@ -286,7 +312,7 @@ LogLevel VERBOSE
         s.transition(repo,'restore')
         assert s.request('GET','/v1/repositories/'+repo)['state']=='archived'
         s.transition(repo,'unarchive')
-        assert s.request('GET','/v1/repositories/'+repo)['clone_name']=='disposable'
+        assert s.request('GET','/v1/repositories/'+repo)['clone_name']=='renamed-project'
         print('PASS: blob rejection, ref deletion, archive/delete/restore, current permissions',flush=True)
 
         export=s.request('POST',f'/v1/repositories/{repo}/exports',key=str(uuid.uuid4()))['operation_id'];s.wait(export)
