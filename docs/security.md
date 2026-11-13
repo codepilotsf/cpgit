@@ -65,17 +65,49 @@ reported as quarantined in audit, without being adopted, moved or deleted.
 
 Clone-name ownership is unique and immutable. A versioned repository-admin edit
 may select a new active name, retiring the old route while retaining its reserved
-ownership. Display-name changes do not change the route; archive/delete retain
-all reservations. New imports reserve a
+ownership. Display-name changes do not change the route; archive/delete/purge
+retain all reservations. New imports reserve a
 new name without inheriting the source identity or permissions. The version-2
 schema migration assigns names to all retained repositories in one audited
 transaction; a failure rolls back the names and migration version together.
-The legacy UUID route continues to resolve through the same admission checks.
+Schema 4 adds the `purged` lifecycle and tombstone timestamp without changing
+storage paths. The legacy UUID route continues to resolve through the same
+admission checks.
+
+Permanent purge is a separate, explicit service-admin action, never a storage
+remedy or automatic retention rule. It requires the current expected version, a
+stable idempotency key, and the exact current display name. The durable intent
+sets an all-operation barrier before any deletion; the worker then drains admitted
+sessions, waits for running sibling jobs, takes the exclusive repository lock, and
+removes only `repos/XX/UUID.git` plus export, staging and consumed-upload
+directories owned by that repository. Removal rejects symlinks, unexpected files,
+hard links and unsafe ancestors instead of following them. Each removed directory
+is synced before it is unlinked; the canonical repository tree is removed last,
+and success is recorded only after every target path is absent and its parent
+directory is synced. Queued sibling jobs, including exports parked for storage,
+are cancelled with an audited `superseded_by_purge` result when the intent commits;
+offline retries cannot revive them behind the purge fence.
+A crash or restart leaves the same intent retryable; a second
+purge or concurrent job cannot pass the version/barrier checks.
+
+The purge admission fence is durable, not per-job. A sibling lifecycle job that
+completes or fails while a purge is pending cannot clear the all-operation
+barrier, a failed or partial purge keeps the previous lifecycle label behind the
+same barrier, and offline reconciliation or repair does not clear it. New export
+download chunks are denied from the committed intent onward, including after a
+failed attempt and restart; a chunk already being served is not drained. Because
+purge only releases storage, it is exempt from the non-destructive free-space and
+inode admission floor that would otherwise deadlock the low-capacity case it
+exists for; the persistent-volume identity is still verified, the exclusive
+repository lock is still required, and the exemption is audited. Tombstones
+retain only UUID, display name, reserved routes, lifecycle/version, audit and the
+purge replay record.
 
 OS locks coordinate readers, writers, jobs and offline recovery. The policy mutex
 is released during expensive job/content analysis; hooks recheck policy after
-analysis. Transitions set admission barriers before draining sessions. An export
-or maintenance completion cannot clear a concurrent lifecycle barrier.
+analysis. Transitions set admission barriers before draining sessions. An export,
+maintenance or sibling lifecycle completion cannot clear a concurrent lifecycle
+barrier, and cannot clear an unfinished purge intent.
 
 Admission reserves temporary capacity for receives and one expensive job. Pack
 stream limits, blob/ref/object limits, allocated-byte quotas, inode/free-byte
@@ -94,6 +126,11 @@ isolation, not a per-repository OS sandbox. Run the service on an isolated VM or
 appropriately restricted container, keep native Git/OpenSSH patched, and expose
 no untrusted local login, imported executable hooks/config, Docker socket, or
 unrelated application directories/secrets.
+
+Permanent purge removes service-visible repository files and artifacts; it is not
+cryptographic or media sanitization. Filesystem journals, storage-device
+remapping, host snapshots outside the service, and copies already cloned or
+exported by users are outside its control. Never describe purge as secure erase.
 
 The SQLite audit log is append-only through application routes and protected by
 update/delete triggers; it is not tamper-proof against the database owner or root.

@@ -66,6 +66,8 @@ fn failure(error: anyhow::Error, request: &str) -> Reply {
         "stale_etag" => (412, "stale_version"),
         "etag_required" => (428, "version_required"),
         "idempotency_required" => (400, "idempotency_required"),
+        "name_mismatch" => (409, "name_mismatch"),
+        "already_purged" => (409, "already_purged"),
         "conflict" => (409, "conflict"),
         "invalid_input" => (422, "invalid_input"),
         "too_large" => (413, "too_large"),
@@ -288,7 +290,7 @@ fn manage(
                 "v1",
                 "repositories",
                 _,
-                "archive" | "unarchive" | "delete" | "restore" | "exports"
+                "archive" | "unarchive" | "delete" | "restore" | "exports" | "purge"
             ]
     );
     let key = headers.get("idempotency-key").and_then(|v| v.to_str().ok());
@@ -447,6 +449,7 @@ fn read(core: &mut Core, caller: &Caller, parts: &[&str], query: &str) -> Result
             let mut items = Vec::new();
             for repo_id in ids.iter().take(100) {
                 if let Ok(repo) = core.caller_access(caller, repo_id, false)
+                    && repo.state != "purged"
                     && (repo.state != "deleted"
                         || page(query, "include_deleted").as_deref() == Some("true"))
                 {
@@ -546,6 +549,7 @@ fn mutate(
         ("POST", ["v1", "uploads"]) => &["upload_id", "manifest"],
         ("POST", ["v1", "imports"]) => &["upload_id", "clone_name", "quota_bytes"],
         ("POST", ["v1", "repositories", _, "maintenance"]) => &["mode"],
+        ("POST", ["v1", "repositories", _, "purge"]) => &["confirm_name"],
         _ => &[],
     };
     ensure!(
@@ -814,7 +818,11 @@ fn mutate(
         }
         ("PUT", ["v1", "repositories", repo_id, "memberships"]) => {
             let repo = core.caller_access(caller, repo_id, true)?;
+            ensure!(repo.state != "purged", "conflict");
             etag(headers, repo.version)?;
+            // A committed purge intent owns the repository until it finishes; do
+            // not widen access while destruction is pending or failed.
+            ensure!(repo.barrier.is_none(), "conflict");
             let memberships = body
                 .get("memberships")
                 .and_then(Value::as_array)
@@ -874,6 +882,7 @@ fn mutate(
         }
         ("PATCH", ["v1", "repositories", repo_id]) => {
             let repo = core.caller_access(caller, repo_id, true)?;
+            ensure!(repo.state != "purged", "conflict");
             etag(headers, repo.version)?;
             ensure!(repo.barrier.is_none(), "conflict");
             let update_actor = if let Some(user) = body.get("acting_user_id") {
@@ -1013,6 +1022,69 @@ fn mutate(
             )?;
             result = 202;
             json!({"operation_id":op,"status":"waiting_for_sessions","version":repo.version+1,"new_writes_blocked":true,"remaining_sessions":core.sessions.values().filter(|s|s.repo==*repo_id&&(*action!="archive"||s.write)).count()})
+        }
+        ("POST", ["v1", "repositories", repo_id, "purge"]) => {
+            admin(caller)?;
+            ensure!(
+                !store::denied(&core.db, "repository", repo_id)?,
+                "not_found"
+            );
+            let repo = store::repository(&core.db, repo_id)?.context("not_found")?;
+            // Confirmation and freshness are checked before any destructive intent.
+            etag(headers, repo.version)?;
+            ensure!(repo.state != "purged", "already_purged");
+            ensure!(repo.state != "provisioning", "conflict");
+            let confirm = text(body, "confirm_name")?;
+            ensure!(confirm == repo.name, "name_mismatch");
+            let pending: bool = core.db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM operations WHERE repository_id=? AND kind='purge' AND status IN('pending','running'))",
+                [repo_id],
+                |r| r.get(0),
+            )?;
+            ensure!(!pending, "conflict");
+            let op = id();
+            core.db.execute(
+                "UPDATE repositories SET barrier='all',version=version+1 WHERE id=?",
+                [repo_id],
+            )?;
+            // Queued work cannot remain useful after irreversible destruction,
+            // and a storage-parked export must not deadlock the purge. Running
+            // jobs retain their locks and are drained by the purge worker.
+            let queued = {
+                let mut stmt = core.db.prepare(
+                    "SELECT id FROM operations WHERE repository_id=? AND status='pending'",
+                )?;
+                stmt.query_map([repo_id], |row| row.get::<_, String>(0))?
+                    .collect::<std::result::Result<Vec<_>, _>>()?
+            };
+            for sibling in queued {
+                core.db.execute(
+                    "UPDATE operations SET status='failed',phase='superseded_by_purge',error='superseded_by_purge',reserved_bytes=0,updated_at=? WHERE id=? AND status='pending'",
+                    params![now(), sibling],
+                )?;
+                store::audit(
+                    &core.db,
+                    actor,
+                    "operation.superseded_by_purge",
+                    repo_id,
+                    "cancelled",
+                    &op,
+                    json!({"operation_id":sibling}),
+                )?;
+            }
+            operation_insert(core, &op, "purge", repo_id, "waiting_for_sessions")?;
+            store::bump(&core.db)?;
+            store::audit(
+                &core.db,
+                actor,
+                "repository.purge",
+                repo_id,
+                "intent",
+                &op,
+                json!({"confirm_name":confirm,"previous_state":repo.state,"previous_version":repo.version}),
+            )?;
+            result = 202;
+            json!({"operation_id":op,"repository_id":repo_id,"status":"waiting_for_sessions","version":repo.version+1,"previous_state":repo.state,"new_writes_blocked":true,"remaining_sessions":core.sessions.values().filter(|s|s.repo==*repo_id).count()})
         }
         ("POST", ["v1", "emergency-denies"]) => {
             admin(caller)?;

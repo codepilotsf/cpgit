@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Disposable real Git/OpenSSH tests. Never uses production keys or repositories."""
 import base64
+import fcntl
 import getpass
 import http.client
 import json
@@ -8,6 +9,7 @@ import os
 from pathlib import Path
 import shlex
 import socket
+import sqlite3
 import subprocess
 import tempfile
 import time
@@ -104,6 +106,15 @@ receive_timeout_seconds = 30
             result = self.request('GET','/v1/operations/'+op)
             if result['status'] in ('completed','failed'):
                 assert result['status'] == 'completed', result
+                return result
+            time.sleep(.05)
+        raise AssertionError('operation timed out: '+op)
+
+    def wait_failed(self, op):
+        for _ in range(200):
+            result = self.request('GET','/v1/operations/'+op)
+            if result['status'] in ('completed','failed'):
+                assert result['status'] == 'failed', result
                 return result
             time.sleep(.05)
         raise AssertionError('operation timed out: '+op)
@@ -393,6 +404,123 @@ LogLevel VERBOSE
         (root/'malicious.json').write_text(json.dumps(malicious))
         s.cli('stage',empty_dest/'bundle',root/'malicious.json','--token-file',s.token_file,ok=False)
         print('PASS: pack/quota limits, token scopes, disabled users, emergency deny, default branch, maintenance, empty SHA256 round trip',flush=True)
+
+        # Permanent purge: service-admin only, exact current display name, strict
+        # fields, expected version, durable idempotent operation and no residual bytes.
+        purge_target=s.provision('Purge target')
+        s.acl(purge_target,[(reader,'reader')])
+        purge_meta=s.request('GET','/v1/repositories/'+purge_target)
+        purge_url=f'ssh://{target}:{port}/{purge_meta["clone_name"]}.git'
+        run(['git','ls-remote',purge_url],env=git_env(rpath))
+        purge_path=root/'data/repos'/purge_target[:2]/(purge_target+'.git')
+        assert purge_path.exists()
+        reader_manage=s.request('POST','/v1/tokens',{'user_id':reader,'scopes':['manage'],'repositories':[purge_target]})['token']
+        purge_route=f'/v1/repositories/{purge_target}/purge'
+        purge_body={'confirm_name':purge_meta['name']}
+        s.api('POST',purge_route,purge_body,version=purge_meta['version'],key=str(uuid.uuid4()),token=reader_manage,expected=403)
+        s.api('POST',purge_route,purge_body,version=purge_meta['version'],expected=400)
+        s.api('POST',purge_route,purge_body,key=str(uuid.uuid4()),expected=428)
+        s.api('POST',purge_route,purge_body,version=purge_meta['version']-1,key=str(uuid.uuid4()),expected=412)
+        s.api('POST',purge_route,{**purge_body,'force':True},version=purge_meta['version'],key=str(uuid.uuid4()),expected=422)
+        s.api('POST',purge_route,{'confirm_name':'purge target'},version=purge_meta['version'],key=str(uuid.uuid4()),expected=409)
+        assert s.request('GET','/v1/repositories/'+purge_target)['state']=='active'
+        assert purge_path.exists()
+        export_op=s.request('POST',f'/v1/repositories/{purge_target}/exports',key=str(uuid.uuid4()))['operation_id'];s.wait(export_op)
+        export_path=root/'data/exports'/export_op
+        assert export_path.exists()
+        purge_key=str(uuid.uuid4())
+        purge=s.request('POST',purge_route,purge_body,version=purge_meta['version'],key=purge_key)
+        assert purge['status']=='waiting_for_sessions' and purge['new_writes_blocked']
+        assert s.request('POST',purge_route,purge_body,version=purge_meta['version'],key=purge_key)==purge
+        s.api('POST',purge_route,{'confirm_name':'Different'},version=purge_meta['version'],key=purge_key,expected=409)
+        s.wait(purge['operation_id'])
+        purged=s.request('GET','/v1/repositories/'+purge_target)
+        assert purged['state']=='purged' and purged['measured_bytes']==0 and purged['purged_at']
+        assert not purge_path.exists() and not export_path.exists()
+        for query in ['/v1/repositories','/v1/repositories?include_deleted=true']:
+            assert purge_target not in [item['id'] for item in s.request('GET',query)['items']]
+        run(['git','ls-remote',purge_url],env=git_env(rpath),ok=False)
+        run(['git','ls-remote',f'ssh://{target}:{port}/repos/{purge_target}.git'],env=git_env(rpath),ok=False)
+        for action in ['archive','unarchive','delete','restore']:
+            s.api('POST',f'/v1/repositories/{purge_target}/{action}',version=purged['version'],key=str(uuid.uuid4()),expected=409)
+        s.api('POST',f'/v1/repositories/{purge_target}/exports',version=purged['version'],key=str(uuid.uuid4()),expected=409)
+        s.api('POST',f'/v1/repositories/{purge_target}/maintenance',{'mode':'check'},version=purged['version'],expected=409)
+        s.api('PUT',f'/v1/repositories/{purge_target}/memberships',{'memberships':[]},version=purged['version'],expected=409)
+        s.api('PATCH','/v1/repositories/'+purge_target,{'name':'must not change'},version=purged['version'],expected=409)
+        status,value=s.api('POST',purge_route,purge_body,version=purged['version'],key=str(uuid.uuid4()),expected=409)
+        assert value['error']['code']=='already_purged',value
+        s.api('POST','/v1/repositories',{'name':'Reuse purged','clone_name':purged['clone_name']},key=str(uuid.uuid4()),expected=409)
+        print('PASS: permanent purge permissions, exact-name/stale/field rejection, replay, byte removal and tombstones',flush=True)
+
+        # A failed or partial purge is still irreversible intent: residual export
+        # bytes must not be downloadable, including after a restart. Fixing the
+        # fault and retrying completes the already-authorized purge.
+        leak=s.provision('Leak fixture')
+        leak_meta=s.request('GET','/v1/repositories/'+leak)
+        leak_export=s.request('POST',f'/v1/repositories/{leak}/exports',key=str(uuid.uuid4()))['operation_id'];s.wait(leak_export)
+        leak_export_path=root/'data/exports'/leak_export
+        s.api('GET',f'/v1/exports/{leak_export}/content?offset=0',expected=200)
+        outside=root/'purge-outside';outside.mkdir()
+        (outside/'keep').write_text('outside bytes')
+        # Stop the daemon to read the provision operation ID from the durable store,
+        # then leave an unsafe symlink in that operation's staging directory. It is
+        # processed before the export directory, so the purge fails closed with the
+        # export artifact still present.
+        s.stop()
+        db=sqlite3.connect(root/'data/control/service.sqlite3')
+        try:
+            provision_op=db.execute("SELECT id FROM operations WHERE repository_id=? AND kind='provision'",(leak,)).fetchone()[0]
+        finally:
+            db.close()
+        leak_staging=root/'data/staging'/provision_op
+        leak_staging.mkdir()
+        os.symlink(outside,leak_staging/'unsafe-link')
+        s.start()
+        leak_path=root/'data/repos'/leak[:2]/(leak+'.git')
+        leak_purge=s.request('POST',f'/v1/repositories/{leak}/purge',{'confirm_name':leak_meta['name']},version=leak_meta['version'],key=str(uuid.uuid4()))
+        s.wait_failed(leak_purge['operation_id'])
+        failed=s.request('GET','/v1/repositories/'+leak)
+        assert failed['state']=='active' and failed['barrier']=='all',failed
+        assert leak_path.exists() and (leak_export_path/'bundle').exists()
+        status,value=s.api('GET',f'/v1/exports/{leak_export}/content?offset=0',expected=404)
+        assert value['error']['code']=='not_found',value
+        s.stop();s.start()
+        assert s.request('GET','/v1/repositories/'+leak)['barrier']=='all'
+        s.api('GET',f'/v1/exports/{leak_export}/content?offset=0',expected=404)
+        os.unlink(leak_staging/'unsafe-link')
+        s.stop()
+        s.cli('recover','--workers-stopped','retry',leak_purge['operation_id'])
+        s.start()
+        s.wait(leak_purge['operation_id'])
+        assert not leak_path.exists() and not leak_export_path.exists()
+        assert (outside/'keep').exists()
+        print('PASS: failed purge keeps the irreversible fence, denies residual export downloads across restart, and retries',flush=True)
+
+        # A queued export parked by the storage floor is superseded by the
+        # irreversible intent, rather than permanently blocking destruction.
+        parked=s.provision('Parked export fixture')
+        parked_meta=s.request('GET','/v1/repositories/'+parked)
+        with (root/'data/locks'/(parked+'.lock')).open('rb') as held_lock:
+            fcntl.flock(held_lock,fcntl.LOCK_EX)
+            parked_export=s.request('POST',f'/v1/repositories/{parked}/exports',key=str(uuid.uuid4()))['operation_id']
+            s.stop()
+            with sqlite3.connect(root/'data/control/service.sqlite3') as db:
+                db.execute("UPDATE operations SET phase='waiting_for_storage' WHERE id=? AND status='pending'",(parked_export,))
+            s.start()
+            parked_purge=s.request('POST',f'/v1/repositories/{parked}/purge',{'confirm_name':parked_meta['name']},version=parked_meta['version'],key=str(uuid.uuid4()))
+            superseded=s.request('GET','/v1/operations/'+parked_export)
+            assert superseded['status']=='failed' and superseded['error']=='superseded_by_purge',superseded
+            pending_meta=s.request('GET','/v1/repositories/'+parked)
+            s.api('PUT',f'/v1/repositories/{parked}/memberships',{'memberships':[]},version=pending_meta['version'],expected=409)
+            s.stop()
+            s.cli('recover','--workers-stopped','retry',parked_export,ok=False)
+            s.start()
+            assert s.request('GET','/v1/operations/'+parked_purge['operation_id'])['status']=='pending'
+            fcntl.flock(held_lock,fcntl.LOCK_UN)
+        s.wait(parked_purge['operation_id'])
+        assert not (root/'data/repos'/parked[:2]/(parked+'.git')).exists()
+        print('PASS: purge supersedes queued storage-parked exports, fences retries and completes',flush=True)
+
         s.request('POST',f'/v1/keys/{rkey}/revoke')
         run(['git','ls-remote',url],env=git_env(rpath),ok=False)
         s.api('POST',f'/v1/users/{reader}/keys',{'label':'reassigned revoked','public_key':rpath.with_suffix('.pub').read_text().strip()},expected=409)

@@ -227,6 +227,12 @@ pub fn recover(shared: &Shared) -> Result<()> {
             .collect::<std::result::Result<Vec<_>, _>>()?
     };
     for repo_id in stable {
+        // A durable purge intent deliberately removes these bytes. Missing or
+        // partial storage is the expected state until the intent completes, even
+        // after a failed attempt, so do not relabel the previous lifecycle.
+        if store::purge_fence(&core.db, &repo_id)? {
+            continue;
+        }
         let repo = store::repository(&core.db, &repo_id)?.context("repository missing")?;
         if git::verify_identity(&core.cfg, &repo).is_err() {
             let tx = core.db.transaction()?;
@@ -307,6 +313,18 @@ pub fn tick(shared: &Shared) -> Result<()> {
         };
         let mut selected = None;
         for (op, kind, repo, artifact) in pending {
+            if kind == "purge" {
+                // Never delete while another durable job could still touch this
+                // repository. The lone purge intent waits for every sibling job.
+                let busy: bool = core.db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM operations WHERE repository_id=? AND id<>? AND status IN('pending','running'))",
+                    params![repo, op],
+                    |r| r.get(0),
+                )?;
+                if busy {
+                    continue;
+                }
+            }
             let affected = core
                 .sessions
                 .values()
@@ -340,7 +358,32 @@ pub fn tick(shared: &Shared) -> Result<()> {
                 "provision" => 1 << 20,
                 _ => 0,
             };
-            if git::capacity(&core.cfg, core.reserved(), budget).is_err() {
+            // Purge is the only destructive job and only releases storage. Applying
+            // the non-destructive free-space/inode floor here would deadlock the
+            // low-capacity case an operator purges for, so it is exempt; the mount
+            // identity was verified before selection and the exclusive repository
+            // lock is still required. The exemption is recorded in audit once.
+            let below_floor = git::capacity(&core.cfg, core.reserved(), budget).is_err();
+            if kind == "purge" {
+                if below_floor {
+                    let recorded: bool = core.db.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM audit_events WHERE action='storage.floor_exempt' AND correlation_id=?)",
+                        [&op],
+                        |r| r.get(0),
+                    )?;
+                    if !recorded {
+                        store::audit(
+                            &core.db,
+                            "service",
+                            "storage.floor_exempt",
+                            &repo,
+                            "admitted",
+                            &op,
+                            json!({"operation_kind":kind}),
+                        )?;
+                    }
+                }
+            } else if below_floor {
                 let changed=core.db.execute("UPDATE operations SET phase='waiting_for_storage',updated_at=? WHERE id=? AND phase!='waiting_for_storage'",params![now(),op])?;
                 if changed == 1 {
                     store::audit(
@@ -380,15 +423,35 @@ pub fn tick(shared: &Shared) -> Result<()> {
                     "provision" | "import" | "unarchive" => "active",
                     "archive" | "restore" => "archived",
                     "delete" => "deleted",
+                    "purge" => "purged",
                     _ => &repo.state,
                 };
                 if !matches!(
                     kind.as_str(),
                     "export" | "maintenance-check" | "maintenance-repack"
                 ) {
+                    // A sibling lifecycle completion must never clear the admission
+                    // fence of a committed but unfinished purge intent.
+                    let barrier = if kind != "purge" && store::purge_fence(&tx, &repo.id)? {
+                        Some("all")
+                    } else {
+                        None
+                    };
                     tx.execute(
-                        "UPDATE repositories SET state=?,barrier=NULL,version=version+1 WHERE id=?",
-                        params![state, repo.id],
+                        "UPDATE repositories SET state=?,barrier=?,version=version+1 WHERE id=?",
+                        params![state, barrier, repo.id],
+                    )?;
+                }
+                if kind == "purge" {
+                    // The tombstone keeps identity, display name and route. Code,
+                    // bytes and export/staging artifacts are already gone.
+                    tx.execute(
+                        "UPDATE repositories SET measured_bytes=0,measured_at=?,purged_at=? WHERE id=?",
+                        params![now(), now(), repo.id],
+                    )?;
+                    tx.execute(
+                        "UPDATE operations SET artifact=NULL WHERE repository_id=? AND kind='export'",
+                        [&repo.id],
                     )?;
                 }
                 if kind == "set-head" {
@@ -416,17 +479,28 @@ pub fn tick(shared: &Shared) -> Result<()> {
             }
             Err(error) => {
                 let code = error_code(&error);
+                // A failed purge keeps its own fence below; a sibling failure must
+                // not clear an unfinished purge intent either.
+                let fence = kind != "purge" && store::purge_fence(&tx, &repo.id)?;
                 tx.execute("UPDATE operations SET status='failed',phase='validation_failed',reserved_bytes=0,error=?,updated_at=? WHERE id=?",params![code,now(),op])?;
-                if !matches!(
+                if kind == "purge" {
+                    // Keep the previous lifecycle label but stay fail-closed behind
+                    // the intent barrier. No success is claimed and retry is explicit.
+                    tx.execute(
+                        "UPDATE repositories SET barrier='all' WHERE id=?",
+                        [&repo.id],
+                    )?;
+                } else if !matches!(
                     kind.as_str(),
                     "export" | "maintenance-check" | "maintenance-repack"
                 ) && code != "default_branch_missing"
                 {
                     tx.execute("UPDATE repositories SET state='error',barrier='all',version=version+1 WHERE id=?",[&repo.id])?;
                 } else if code == "default_branch_missing" {
+                    let barrier = fence.then_some("all");
                     tx.execute(
-                        "UPDATE repositories SET barrier=NULL,version=version+1 WHERE id=?",
-                        [&repo.id],
+                        "UPDATE repositories SET barrier=?,version=version+1 WHERE id=?",
+                        params![barrier, repo.id],
                     )?;
                 }
                 if !matches!(
@@ -449,7 +523,9 @@ pub fn tick(shared: &Shared) -> Result<()> {
         }
         tx.commit()?;
         core.job_reservation = 0;
-        if cfg.repo(&repo.id)?.exists() {
+        // A failed purge may have removed part of the tree; measuring it would
+        // turn a safe fail-closed stop into a misleading reconciliation error.
+        if kind != "purge" && cfg.repo(&repo.id)?.exists() {
             core.measure(&repo.id)?;
         }
     }
@@ -611,6 +687,40 @@ fn execute(
             }
             Ok(None)
         }
+        "purge" => {
+            // Collect every artifact owned by this repository before removing any
+            // bytes. New export chunks are denied from the committed intent; a
+            // chunk already being served is not drained or recalled.
+            let (operations, uploads) = {
+                let core = shared.lock().unwrap();
+                let mut stmt = core
+                    .db
+                    .prepare("SELECT id,kind FROM operations WHERE repository_id=?")?;
+                let operations = stmt
+                    .query_map([&repo.id], |r| {
+                        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                    })?
+                    .collect::<std::result::Result<Vec<_>, _>>()?;
+                let mut stmt = core.db.prepare(
+                    "SELECT u.id FROM uploads u JOIN operations o ON o.id=u.consumed_by WHERE o.repository_id=?",
+                )?;
+                let uploads = stmt
+                    .query_map([&repo.id], |r| r.get::<_, String>(0))?
+                    .collect::<std::result::Result<Vec<_>, _>>()?;
+                (operations, uploads)
+            };
+            for (operation, kind) in operations {
+                if kind == "export" {
+                    git::remove_owned_dir(&cfg.data_root.join("exports"), &operation)?;
+                }
+                git::remove_owned_dir(&cfg.data_root.join("staging"), &operation)?;
+            }
+            for upload in uploads {
+                git::remove_owned_dir(&cfg.data_root.join("uploads"), &upload)?;
+            }
+            git::purge_repository_storage(cfg, &repo.id)?;
+            Ok(None)
+        }
         "export" => {
             let source = git::verify_identity(cfg, repo)?;
             git::capacity(
@@ -705,6 +815,11 @@ pub fn download(core: &Core, caller: &Caller, op: &str, offset: u64) -> Result<V
         matches!(r.state.as_str(), "active" | "archived"),
         "not_found"
     );
+    // Any purge operation that has not completed is a durable, restart-safe
+    // fence: a failed or partial attempt may still leave export bytes, and the
+    // caller already authorized irreversible destruction. Deny future chunks.
+    let purging: bool = store::purge_fence(&core.db, &repo)?;
+    ensure!(!purging, "not_found");
     let path = core.cfg.data_root.join("exports").join(op);
     let m: Manifest = serde_json::from_slice(&fs::read(path.join("manifest.json"))?)?;
     ensure!(offset <= m.bundle_bytes, "invalid_input");
@@ -733,7 +848,9 @@ pub fn download(core: &Core, caller: &Caller, op: &str, offset: u64) -> Result<V
 }
 fn cleanup(shared: &Shared) -> Result<()> {
     let mut core = shared.lock().unwrap();
-    core.db.execute("DELETE FROM idempotency_records WHERE created_at<? AND (json_extract(response,'$.operation_id') IS NULL OR EXISTS(SELECT 1 FROM operations WHERE id=json_extract(response,'$.operation_id') AND status IN('completed','failed')))",[now()-7*86400])?;
+    // Purge replay keys are retained indefinitely: they are the minimal durable
+    // receipt for an irreversible action, not an ordinary seven-day mutation.
+    core.db.execute("DELETE FROM idempotency_records WHERE created_at<? AND (json_extract(response,'$.operation_id') IS NULL OR EXISTS(SELECT 1 FROM operations WHERE id=json_extract(response,'$.operation_id') AND status IN('completed','failed'))) AND NOT EXISTS(SELECT 1 FROM operations WHERE id=json_extract(response,'$.operation_id') AND kind='purge')",[now()-7*86400])?;
     let expired = {
         let mut s=core.db.prepare("SELECT id FROM operations WHERE kind='export' AND status='completed' AND artifact IS NOT NULL AND updated_at<?")?;
         s.query_map([now() - core.cfg.export_expiry_seconds], |r| {

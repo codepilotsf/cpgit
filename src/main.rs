@@ -398,6 +398,12 @@ async fn run() -> Result<()> {
                     gitsvc::git::valid_branch(&core.cfg, branch)?;
                     let pending:i64=core.db.query_row("SELECT count(*) FROM operations WHERE repository_id=? AND status IN('pending','running')",[&repository_id],|r|r.get(0))?;
                     ensure!(pending == 0, "resolve pending operations first");
+                    // A failed purge is still an irreversible intent; repair must
+                    // not clear its admission fence or relabel the repository.
+                    ensure!(
+                        !store::purge_fence(&core.db, &repository_id)?,
+                        "resolve the purge intent first"
+                    );
                     let tx = core.db.transaction()?;
                     tx.execute("UPDATE repositories SET state='archived',barrier=NULL,default_branch=?,version=version+1 WHERE id=?",rusqlite::params![branch,repository_id])?;
                     store::bump(&tx)?;
@@ -484,8 +490,17 @@ async fn run() -> Result<()> {
                             |r| r.get(0),
                         )?;
                         if !pending && state != "error" {
-                            tx.execute("UPDATE repositories SET barrier=NULL WHERE id=?", [&repo])?;
-                            store::bump(&tx)?;
+                            // Reconciliation ends sessions, not a committed purge
+                            // intent: a failed attempt must stay fenced until the
+                            // operator retries it to completion.
+                            let fenced: bool = store::purge_fence(&tx, &repo)?;
+                            if !fenced {
+                                tx.execute(
+                                    "UPDATE repositories SET barrier=NULL WHERE id=?",
+                                    [&repo],
+                                )?;
+                                store::bump(&tx)?;
+                            }
                         }
                         store::audit(
                             &tx,
@@ -501,9 +516,14 @@ async fn run() -> Result<()> {
                 }
                 Recovery::Retry { operation_id } => {
                     ensure!(gitsvc::valid_id(&operation_id), "invalid operation ID");
-                    let (kind,state):(String,String)=core.db.query_row("SELECT o.kind,r.state FROM operations o JOIN repositories r ON r.id=o.repository_id WHERE o.id=?",[&operation_id],|r|Ok((r.get(0)?,r.get(1)?)))?;
+                    let (kind,state,repo):(String,String,String)=core.db.query_row("SELECT o.kind,r.state,r.id FROM operations o JOIN repositories r ON r.id=o.repository_id WHERE o.id=?",[&operation_id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
+                    ensure!(
+                        kind == "purge" || !store::purge_fence(&core.db, &repo)?,
+                        "resolve the purge intent before retrying another operation"
+                    );
                     ensure!(
                         state == "error"
+                            || kind == "purge"
                             || matches!(
                                 kind.as_str(),
                                 "export" | "maintenance-check" | "maintenance-repack"

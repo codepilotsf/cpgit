@@ -5,9 +5,10 @@ personal keys; a restricted Rust dispatcher authorizes each operation against th
 service's own SQLite policy, then executes native Git. Rails is not involved.
 
 The service provides local management, reader/writer/repository-admin roles,
-separate service administration, archive/soft-delete/restore, an audit log, storage
-admission checks, and portable Git bundles. There is no permanent purge, backup
-service, deploy-key system, web UI, CI runner, branch protection, or LFS service.
+separate service administration, archive/soft-delete/restore, an explicit
+service-admin permanent purge, an audit log, storage admission checks, and portable
+Git bundles. There is no backup service, deploy-key system, web UI, CI runner,
+branch protection, or LFS service.
 
 ## Build and verify
 
@@ -76,6 +77,14 @@ Archive preserves reads and blocks writes. Soft delete blocks all Git access whi
 retaining storage and the route. Restore returns to archived. Current keys,
 memberships, emergency denies, and quotas continue to apply. These actions cannot
 recover a lost disk or undo a force-push.
+
+A separate service-admin `purge` action permanently removes repository bytes and
+its repository-only export, staging, and consumed upload artifacts. It requires an
+expected version, a stable idempotency key, and the exact current display name as
+typed confirmation. It drains all sessions and jobs before deletion, never follows
+symlinks, and keeps only the UUID/name/route tombstones plus audit and replay
+records. A purged repository cannot be restored, exported, or reached over SSH;
+its clone names remain reserved forever. See the [API contract](docs/api.md#permanent-purge).
 
 ## Status
 

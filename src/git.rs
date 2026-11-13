@@ -308,6 +308,106 @@ pub fn allocated(path: &Path) -> Result<u64> {
     }
     Ok(total)
 }
+/// Remove a service-owned tree without following symlinks. A symlink, hard link,
+/// or unexpected entry fails closed rather than escaping the canonical root.
+pub fn remove_tree(path: &Path) -> Result<()> {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    ensure!(
+        !meta.file_type().is_symlink(),
+        "unsafe purge target: symlink"
+    );
+    if meta.is_dir() {
+        for entry in fs::read_dir(path)? {
+            remove_tree(&entry?.path())?;
+        }
+        File::open(path)?.sync_all()?;
+        fs::remove_dir(path)?;
+    } else {
+        ensure!(
+            meta.is_file() && meta.nlink() == 1,
+            "unsafe purge target: unexpected entry"
+        );
+        fs::remove_file(path)?;
+    }
+    Ok(())
+}
+
+fn require_real_dir(path: &Path) -> Result<()> {
+    let meta = fs::symlink_metadata(path)?;
+    ensure!(
+        meta.is_dir() && !meta.file_type().is_symlink(),
+        "unsafe purge ancestor"
+    );
+    Ok(())
+}
+
+fn require_absent(path: &Path) -> Result<()> {
+    ensure!(
+        fs::symlink_metadata(path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound),
+        "purge target remains"
+    );
+    Ok(())
+}
+
+/// Remove one operation/upload directory by opaque ID under a fixed service root.
+pub fn remove_owned_dir(base: &Path, id: &str) -> Result<()> {
+    ensure!(crate::valid_id(id), "invalid purge artifact ID");
+    require_real_dir(base)?;
+    let path = base.join(id);
+    match fs::symlink_metadata(&path) {
+        Ok(meta) => {
+            ensure!(
+                meta.is_dir() && !meta.file_type().is_symlink(),
+                "unsafe purge artifact"
+            );
+            remove_tree(&path)?;
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    }
+    File::open(base)?.sync_all()?;
+    require_absent(&path)
+}
+
+/// Physically remove the one canonical UUID repository tree. The caller holds the
+/// exclusive repository lock and has already drained every admitted operation.
+pub fn purge_repository_storage(cfg: &Config, repo_id: &str) -> Result<()> {
+    ensure!(crate::valid_id(repo_id), "invalid repository ID");
+    require_real_dir(&cfg.data_root)?;
+    let repos = cfg.data_root.join("repos");
+    require_real_dir(&repos)?;
+    let path = cfg.repo(repo_id)?;
+    let shard = path.parent().context("invalid repository path")?;
+    match fs::symlink_metadata(shard) {
+        Ok(meta) => ensure!(
+            meta.is_dir() && !meta.file_type().is_symlink(),
+            "unsafe repository shard"
+        ),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    match fs::symlink_metadata(&path) {
+        Ok(meta) => {
+            ensure!(
+                meta.is_dir() && !meta.file_type().is_symlink(),
+                "unsafe repository purge target"
+            );
+            remove_tree(&path)?;
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    if shard.exists() {
+        File::open(shard)?.sync_all()?;
+    }
+    File::open(&repos)?.sync_all()?;
+    require_absent(&path)
+}
+
 pub fn capacity(cfg: &Config, reserved: u64, requested: u64) -> Result<Value> {
     let free = fs2::available_space(&cfg.data_root)?;
     let total = fs2::total_space(&cfg.data_root)?;
