@@ -188,8 +188,48 @@ Read the current repository version, then submit the lifecycle action with an
 idempotency key and expected version. Wait for its operation to finish. Archive
 blocks/drains writers while reads remain authorized. Delete drains all access and
 retains the same disk path and route. Restore validates retained storage and
-returns to archived; unarchive is a separate action. No purge endpoint or automatic
-repository deletion exists. Neither archive nor delete releases quota/storage.
+returns to archived; unarchive is a separate action. Neither archive nor delete
+releases quota/storage.
+
+## Permanent purge
+
+Permanent purge is the only operation that releases repository storage. It is
+reserved for a service admin and is not a routine low-disk remedy:
+
+```sh
+gitsvc api GET /v1/repositories/REPOSITORY_UUID --token-file /secure/operator-token
+gitsvc api POST /v1/repositories/REPOSITORY_UUID/purge \
+  --token-file /secure/operator-token \
+  --if-match VERSION --idempotency-key purge-UUID \
+  --json '{"confirm_name":"Exact current display name"}'
+```
+
+The name must match character-for-character and is checked together with the
+expected version before the intent is written. Reject a wrong, stale or unknown
+request rather than retrying with guessed values. The operation sets an
+all-operation barrier, drains every admitted session, waits for running sibling jobs,
+holds the exclusive repository lock, and removes the canonical UUID tree and its
+repository-only export/staging/consumed-upload data. It follows no symlinks or
+arbitrary paths and records completion only after the paths are absent. Purge is
+exempt from the ordinary free-space/inode admission floor because it only
+releases storage; the persistent-volume identity and the exclusive repository
+lock are still required, and the exemption is audited. Queued sibling jobs are
+cancelled with an audited `superseded_by_purge` result, including exports parked
+for storage; running jobs must drain. Offline retries cannot revive cancelled
+work while the purge fence remains. Physical I/O failures can still prevent the
+audit or state writes and must be resolved before completion is possible.
+
+Poll the operation. `completed` is irreversible: restore, export, maintenance,
+metadata/membership edits and all SSH routes stay denied; the UUID/name/route
+tombstones and audit/replay records remain. Clone names are never reused. The
+idempotency key can be replayed safely and remains stored; a replay returns the
+original `202`, so always poll the operation instead of treating it as success.
+Do not reuse an old key for a different body or repository. If the operation
+fails, keep the barrier and use offline retry only after fixing the reported
+storage/permission fault; never remove an unknown path by hand. Until a retry
+completes, reads, writes and residual export downloads remain denied, including
+after a restart. Purge is not secure media erasure and cannot recall clones or
+exports already downloaded.
 
 ## Quota increase or low storage
 
@@ -202,8 +242,11 @@ to move a large source repository. Account for temporary copies and repacking.
 If disk/inodes are low, stop admitting expensive work and investigate allocation.
 Exports expire only when their service-owned idle lease ends; uploads/staging are
 retained for diagnosis/retry. Remove temporary data only after proving ownership
-and that no live operation needs it. Never delete repositories, prune Git objects,
-clear audit, or remove an unknown directory to make space. After restoring
+and that no live operation needs it. Never purge a repository merely to make
+space, prune Git objects, clear audit, or remove an unknown directory; purge is
+irreversible and only frees the repository it names. A purge that was already
+authorized still proceeds below the admission floor, so restore capacity for
+everything else while letting that intent finish or be retried. After restoring
 capacity, verify readiness, inspect failed operations and explicitly retry them.
 Real SQL/audit failures deny mutations rather than fabricate success.
 
@@ -263,7 +306,8 @@ gitsvc recover --workers-stopped repair REPOSITORY_UUID
 Bootstrap-token prints a new secret once; it does not reveal stored tokens or
 silently revoke existing ones. Restore-admin changes only the named existing
 user; an emergency deny still needs its own explicit clear. Recovery actions are
-audited. No command imports old ACLs or deletes a repository.
+audited. No command imports old ACLs or initiates deletion; `retry` may resume an
+already-authorized purge operation after its fault is fixed.
 
 ## Maintenance, upgrade and relocation
 

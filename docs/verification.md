@@ -188,3 +188,48 @@ were not performed. Those permission/lifecycle cases remain covered by the final
 disposable integration suite; earlier dedicated-listener target evidence is
 separate. See the [deployment report](deployments/2026-11-04-friendly-urls.md)
 and its machine-readable evidence for exact versions, limits and audit IDs.
+
+## Permanent repository purge, 13 November 2026
+
+Schema 4 adds the `purged` lifecycle and `purged_at` tombstone via a foreign-key
+checked table rebuild. The service-admin `POST /v1/repositories/ID/purge` contract
+requires the expected version, a stable idempotency key, and the exact current
+display name; unknown fields, stale versions, wrong names, non-service-admin
+callers, and repeat purges are rejected before the durable intent.
+
+The final candidate's `mise exec -- bash scripts/check` passed formatting,
+Clippy, the debug build, source preflight, both OpenSSH configuration checks, and
+the real Git/SSH integration. Rust coverage is twenty-one tests: the existing
+eight policy, five recovery, and eight purge tests. The purge tests cover a held
+session and queued sibling job, actual canonical/export/staging/consumed-upload
+byte removal, the retained UUID/name/route/audit tombstone, denied admission and
+name reuse, restart after partial removal, symlink and hard-link refusal with
+explicit retry, a sibling archive success and a sibling `set-head` failure that
+must both leave the purge barrier in place, completion below a deliberately
+impossible free-space floor, and denial of residual export downloads after a
+failed purge and restart. The integration scenario adds service-admin-only
+access, missing/mismatched stale versions, unknown fields, exact-name rejection,
+idempotent replay with a changed body, the `already_purged` code, purged-listing
+exclusion, byte/artifact removal, and permanent denial of SSH, restore, exports,
+metadata edits, maintenance, membership replacement and clone-name reuse. A queued
+storage-parked export is cancelled by purge, cannot be retried offline behind its
+fence, and no longer prevents physical removal; pending-purge membership changes
+are also refused. It also
+fails a purge with a symlinked staging artifact, proves the residual export
+download returns `404` both before and after a restart, and completes the
+already-authorized purge with offline retry after the fault is removed.
+
+The last `scripts/check` step, `unshare -Urmpf --mount-proc python3
+tests/storage_failures.py`, still cannot run on this host: AppArmor restricts
+unprivileged user namespaces (`kernel.apparmor_restrict_unprivileged_userns=1`;
+`unshare -Ur` fails writing `uid_map`). This is an environment limitation, not a
+purge-code result. As a bounded substitute, the lead ran the same script in an
+isolated local Docker container (no network, repository mounted read-only,
+`/usr`, `/lib` and `/lib64` read-only, a 128 MiB tmpfs `/tmp`, 384 MiB memory,
+one CPU, 128 pids, `SYS_ADMIN` added, AppArmor unconfined) and recorded real
+ENOSPC byte and inode exhaustion passes in
+`/tmp/cpgit-purge-storage-container.log`. Host security settings were not
+changed; the canonical namespace step still needs a host that permits it. This
+worker did not independently re-run that container substitute. Dependencies are
+unchanged, so the previous `cargo audit` evidence is retained. No target host,
+production data, service, listener or remote was touched.

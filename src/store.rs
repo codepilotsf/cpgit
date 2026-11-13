@@ -42,7 +42,7 @@ pub fn open(cfg: &Config) -> Result<Connection> {
     let version: i64 = db.query_row("SELECT max(version) FROM schema_migrations", [], |r| {
         r.get(0)
     })?;
-    ensure!((1..=3).contains(&version), "unsupported schema version");
+    ensure!((1..=4).contains(&version), "unsupported schema version");
     if version == 1 {
         let tx = db.transaction()?;
         tx.execute_batch(
@@ -92,6 +92,39 @@ pub fn open(cfg: &Config) -> Result<Connection> {
         )?;
         tx.execute("INSERT INTO schema_migrations VALUES(3,?)", [now()])?;
         tx.commit()?;
+    }
+    if version <= 3 {
+        // SQLite cannot widen an existing CHECK constraint. Rebuild the table with
+        // foreign keys disabled, then verify every retained reference before use.
+        db.execute_batch("PRAGMA foreign_keys=OFF;")?;
+        let migrated = (|| -> Result<()> {
+            let tx = db.transaction()?;
+            tx.execute_batch(
+                "CREATE TABLE repositories_v4(id TEXT PRIMARY KEY, name TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN('provisioning','active','archived','deleted','error','purged')), barrier TEXT CHECK(barrier IN('writes','all')), default_branch TEXT NOT NULL, object_format TEXT NOT NULL CHECK(object_format IN('sha1','sha256')), quota_bytes INTEGER NOT NULL CHECK(quota_bytes>0), measured_bytes INTEGER NOT NULL DEFAULT 0, measured_at INTEGER, version INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, purged_at INTEGER);
+                 INSERT INTO repositories_v4(id,name,state,barrier,default_branch,object_format,quota_bytes,measured_bytes,measured_at,version,created_at,purged_at) SELECT id,name,state,barrier,default_branch,object_format,quota_bytes,measured_bytes,measured_at,version,created_at,NULL FROM repositories;
+                 DROP TABLE repositories;
+                 ALTER TABLE repositories_v4 RENAME TO repositories;",
+            )?;
+            audit(
+                &tx,
+                "service",
+                "service.schema_migration",
+                "service",
+                "completed",
+                &id(),
+                json!({"schema_version":4}),
+            )?;
+            tx.execute("INSERT INTO schema_migrations VALUES(4,?)", [now()])?;
+            tx.commit()?;
+            Ok(())
+        })();
+        db.execute_batch("PRAGMA foreign_keys=ON;")?;
+        migrated?;
+        let broken: i64 =
+            db.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
+                r.get(0)
+            })?;
+        ensure!(broken == 0, "schema migration broke foreign keys");
     }
     Ok(db)
 }
@@ -179,6 +212,17 @@ pub fn rename_clone_name(db: &Connection, repo: &str, name: &str) -> Result<()> 
     }
     Ok(())
 }
+/// The irreversible purge admission fence. Once the intent commits, every purge
+/// operation that has not reached `completed` keeps the repository closed —
+/// including a failed or partially executed attempt, and across restarts. Purge
+/// rows are retained metadata, so this is durable without in-memory state.
+pub fn purge_fence(db: &Connection, repo: &str) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM operations WHERE repository_id=? AND kind='purge' AND status<>'completed')",
+        [repo],
+        |r| r.get(0),
+    )?)
+}
 pub fn bootstrap(cfg: &Config) -> Result<Value> {
     cfg.prepare()?;
     let _lock = cfg.ownership_lock()?;
@@ -240,9 +284,10 @@ pub struct Repository {
     pub quota_bytes: u64,
     pub measured_bytes: u64,
     pub version: i64,
+    pub purged_at: Option<i64>,
 }
 pub fn repository(db: &Connection, id: &str) -> Result<Option<Repository>> {
-    Ok(db.query_row("SELECT id,name,state,barrier,default_branch,object_format,quota_bytes,measured_bytes,version FROM repositories WHERE id=?",[id],|r|Ok(Repository{id:r.get(0)?,name:r.get(1)?,state:r.get(2)?,barrier:r.get(3)?,default_branch:r.get(4)?,object_format:r.get(5)?,quota_bytes:r.get::<_,i64>(6)? as u64,measured_bytes:r.get::<_,i64>(7)? as u64,version:r.get(8)?})).optional()?)
+    Ok(db.query_row("SELECT id,name,state,barrier,default_branch,object_format,quota_bytes,measured_bytes,version,purged_at FROM repositories WHERE id=?",[id],|r|Ok(Repository{id:r.get(0)?,name:r.get(1)?,state:r.get(2)?,barrier:r.get(3)?,default_branch:r.get(4)?,object_format:r.get(5)?,quota_bytes:r.get::<_,i64>(6)? as u64,measured_bytes:r.get::<_,i64>(7)? as u64,version:r.get(8)?,purged_at:r.get(9)?})).optional()?)
 }
 #[derive(Clone, Debug)]
 pub struct Caller {

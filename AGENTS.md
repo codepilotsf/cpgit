@@ -11,7 +11,11 @@ repository and communicates through the restricted management bridge.
   checks, trusted fixed hooks, private authenticated management and audited intents.
   A process exit is not proof of a successful push; record actual refs.
 - Archive/delete retain bytes. Restore is archived, with current permissions.
-  There is no permanent purge. Never delete data or prune objects to free space.
+  The owner-authorized exception is the explicit service-admin permanent purge:
+  expected version, stable idempotency key, exact typed display name, durable
+  draining/deletion, and UUID/name/route tombstones. It is never automatic,
+  never a storage-pressure remedy, and never prunes Git objects for space.
+  Do not add any other data-deletion path.
 - Application quotas/reservations are not a hard disk boundary. Validate the actual
   target volume/project quota and distinct OS identities before deployment.
 - Do not deploy, create production credentials, migrate source data, change DNS or

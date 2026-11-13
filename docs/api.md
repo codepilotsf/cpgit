@@ -35,8 +35,9 @@ regular, private, and owned by the operator. `status`, `stage`, `download`, `ini
 | `POST /v1/repositories/ID/archive` | Active → archived, drains writes. |
 | `POST /v1/repositories/ID/unarchive` | Archived → active, rechecks storage. |
 | `POST /v1/repositories/ID/delete` | Active/archived → deleted; no physical removal. |
-| `POST /v1/repositories/ID/restore` | Deleted → archived; never restores old ACLs. |
-| `POST /v1/repositories/ID/exports` | Repository/service admin; active or archived; returns operation. |
+| `POST /v1/repositories/ID/restore` | Deleted → archived; never restores old ACLs. Rejected after purge. |
+| `POST /v1/repositories/ID/purge` | Service admin only: `confirm_name` equals the exact current display name; expected version and idempotency key required. Durable irreversible deletion. |
+| `POST /v1/repositories/ID/exports` | Repository/service admin; active or archived; returns operation. Rejected after purge. |
 | `GET /v1/exports/OP/content?offset=N` | Authorized download: JSON containing manifest, base64 data, `next_offset`, `eof`. Each chunk is at most 512 KiB; permission is checked each time. |
 | `POST /v1/uploads` | Admin/local CLI registration of an opaque `upload_id` and validated `manifest`; API never accepts a filesystem pathname or URL. |
 | `POST /v1/imports` | Admin: registered `upload_id`, optional `clone_name`, `quota_bytes`; imports into a new repository only. |
@@ -48,12 +49,16 @@ regular, private, and owned by the operator. `status`, `stage`, `download`, `ini
 | `GET /v1/audit-events?after=N&repository_id=ID` | Up to 100 events; all events require service admin, filtered repository events require repository admin. |
 | `GET /v1/storage` | Service-admin free bytes/inodes, safety floor, reservations and boundary assertion. Archived/deleted data remains allocated. |
 
-Lifecycle requests require both an expected repository version and an idempotency
-key. Create/import/export require idempotency keys. A retry with the same caller,
-key, method, path, expected version and JSON returns the original response; a
-different request conflicts. Keys remain through nonterminal operations and at
-least seven days from creation. Token creation rejects idempotency keys so its
-plaintext secret is never persisted in a replay record.
+Lifecycle and purge requests require both an expected repository version and an
+idempotency key. Create/import/export require idempotency keys. A retry with the
+same caller, key, method, path, expected version and JSON returns the original
+response; a different request conflicts. Keys remain through nonterminal
+operations and at least seven days from creation, except purge replay records,
+which are retained indefinitely as the minimal receipt for an irreversible
+action. Replaying a purge key returns the stored `202` even if that operation has
+since failed; callers must poll the operation rather than treat the replay as
+success. Token creation rejects idempotency keys so its plaintext secret is never
+persisted in a replay record.
 
 `admin` token scope works only for a service-admin identity. `read` and `manage`
 scopes are intersected with the user's current repository role and optional
@@ -115,6 +120,64 @@ role and emergency-deny policy, checked in the mutation transaction. It cannot
 accompany quota/branch changes and is rejected from non-service-admin callers.
 Successful audit records identify the selected actor. A caller without this
 context retains its own existing authorization.
+
+## Permanent purge
+
+`POST /v1/repositories/ID/purge` is restricted to a service-admin identity. The
+body accepts exactly one field and rejects unknown fields:
+
+```json
+{"confirm_name":"Exact current display name"}
+```
+
+`If-Match` must contain the current repository version and `Idempotency-Key` is
+required. A missing or stale version returns `428`/`412`; a name that does not
+match the current display name exactly returns `409` with `name_mismatch`; an
+already-purged repository returns `409` with `already_purged`; a provisioning
+repository or an existing pending purge returns `409 conflict`. All of these
+checks happen before the durable intent is written. Version and exact-name checks
+run first, so a stale version on a purged repository returns `412`, not
+`already_purged`.
+
+A successful request returns `202` with `operation_id`, `status`,
+`repository_id`, the new `version`, `previous_state`,
+`new_writes_blocked: true`, and the remaining session count. Poll
+`/v1/operations/ID`; `completed` means the bytes are gone. The operation changes
+the repository to `purged` and sets `purged_at`; it is otherwise asynchronous and
+durable.
+
+Before deletion the operation sets an all-operation admission barrier, drains all
+Git reads/writes and waits for running jobs on that repository. Queued sibling
+jobs are cancelled in the intent transaction with an audited
+`superseded_by_purge` result, so an export parked for storage cannot block purge.
+Offline retries cannot revive those jobs behind the irreversible fence.
+It holds the exclusive repository lock, then removes only the canonical
+`repos/XX/UUID.git` tree plus export artifacts, staging directories, and consumed
+uploads owned by that repository. Symlinks, unexpected hard links, files, or
+unsafe ancestors fail the operation closed; the previous lifecycle label is kept
+behind the barrier. That fence is durable: a sibling lifecycle job that finishes
+or fails, a failed or partial purge, and a restart all keep reads, writes, exports,
+downloads, metadata/membership edits, maintenance and lifecycle actions denied
+until an explicit retry completes. New export content chunks are denied from the
+committed intent, including after a failed attempt; a chunk already being read is
+not drained and may fail or return a short body. A crash or restart resumes the
+same durable intent idempotently. Concurrent sessions/jobs or a second purge
+cannot bypass those checks.
+
+Purge is not deferred by the non-destructive free-space/inode admission floor,
+because it only releases storage and the floor would otherwise deadlock the
+low-capacity case it exists for. The persistent-volume identity is still verified,
+the exclusive repository lock is still taken, and an exemption is recorded in
+audit.
+
+The retained tombstone is the UUID row, display name, lifecycle `purged`, version,
+`purged_at`, reserved clone-name routes, audit history, and the purge operation and
+its idempotency record. No repository objects or working data remain. Purged
+repositories are omitted from `/v1/repositories` (including
+`include_deleted=true`); the detail route still returns the tombstone to an
+authorized caller. Restore, exports, maintenance, metadata/membership edits, and
+all named/UUID SSH access stay denied permanently. Reserved clone names are never
+reassigned.
 
 ## Portable artifacts
 
