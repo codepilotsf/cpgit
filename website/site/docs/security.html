@@ -1,0 +1,19 @@
+<!-- itsy
+title: Security
+description: Native Git and OpenSSH, current permissions, and a separate public web process.
+layout: /docs.layout.html
+-->
+<h2 class="pt-lg border-t border-light" id="process-boundaries">Process boundaries</h2>
+<p>The policy daemon owns users, keys, permissions, audit and repository lifecycle. Native OpenSSH authenticates personal keys; a restricted dispatcher checks current policy before executing native Git. The fixed login entry point and trusted hooks cannot be replaced by Git workers.</p>
+<p>The optional Rust/Axum web service runs as a separate unprivileged OS identity. It holds no operator token, SMTP secret, policy database or repository filesystem access. Its private Unix connection accepts scoped browser sessions and checks the actual peer UID. Management remains private and authenticated; there is no public operator API.</p>
+<h2 class="pt-lg border-t border-light" id="browser-authentication">Browser authentication</h2>
+<p>Accounts are administrator-created, with enrolled email and single-use, rate-limited OTPs. Codes and browser credentials are stored as hashes. Sessions expire after twelve hours and check enabled/version/deny state and current repository role on each request. Account edits and sign-out revoke access.</p>
+<p>The essentials update revokes the prior cookie on successful reauthentication, adds HTTPS HSTS, and invalidates restored browser sessions and pending codes during full-instance recovery.</p>
+<h2 class="pt-lg border-t border-light" id="browser-request-protections">Browser request protections</h2>
+<p>Production cookies are host-only <code>__Host-</code> cookies with Secure, HttpOnly, SameSite=Lax and Path=/. Mutations require the exact configured Host and Origin plus CSRF protection. Forwarded headers cannot choose the application's origin or authority.</p>
+<p>Responses are not cached. A restrictive CSP excludes third-party assets, inline scripts/styles and framing. Templates escape policy values; read-only browsing sanitizes Markdown and never activates repository content. The console loads no remote fonts or scripts.</p>
+<h2 class="pt-lg border-t border-light" id="repository-and-destructive-actions">Repository and destructive actions</h2>
+<p>Repository and service administration remain separate. Versioned edits reject stale forms; durable operations use stable idempotency. Permanent purge requires service-admin authority and exact-name confirmation, then drains work before deletion. UUID/name/route tombstones and revoked key fingerprints stay reserved.</p>
+<h2 class="pt-lg border-t border-light" id="operational-limits">Operational limits</h2>
+<p>A compromised mailbox or browser can exercise that user's current permissions. This is passwordless sign-in, not a second authentication factor. Root or policy-daemon compromise is outside this isolation boundary. Data already downloaded cannot be recalled after revocation.</p>
+<p>Keep OS Git/OpenSSH patched, verify distinct UIDs and effective systemd/SSH policies, and test the real storage boundary, public TLS and mail delivery. Encrypt instance backups: they contain secrets and historic revocation state. See the <a href="https://github.com/codepilotsf/cpgit/blob/main/docs/security.md">detailed security model</a> and <a href="https://github.com/codepilotsf/cpgit/blob/main/docs/essentials-review.md">essentials review</a>.</p>

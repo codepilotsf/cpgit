@@ -120,4 +120,11 @@
   #blog-editor [hidden] { display:none; }
   #blog-actions { position:sticky; bottom:0; background:var(--bg-color); border-top:1px solid var(--light); }
 
+  /* Reading layout: Prewind has no fixed sidebar measure, sticky offset,
+     viewport-bounded sidebar height, or current-page/heading anchor selectors. */
+  .docs-sidebar { width:15rem; top:6rem; max-height:calc(100dvh - 7rem); scrollbar-color:var(--light) transparent; }
+  [data-docs-nav] a:hover { background:var(--light); }
+  [data-docs-nav] a[aria-current="page"] { background:var(--brand-1-light); color:var(--brand-2); font-weight:var(--font-semibold); }
+  .docs-content :is(h2,h3) { scroll-margin-top:6rem; }
+  ::selection { background:var(--brand-1-light); color:var(--brand-2); }
 }

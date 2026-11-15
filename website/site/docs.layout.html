@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+{render /head}
+<body class="flex flex-col min-h-screen m-0 p-0">
+  {render /header}
+  <main id="main" class="flex-1 flex flex-col">
+    <div class="container flex items-start gap-lg py-lg">
+      <aside class="docs-sidebar overflow-y-auto hidden md:block flex-none sticky p-sm border border-light rounded bg-lighter">{render /docs-nav}</aside>
+      <article class="docs-content min-w-0 flex-1 max-w-text">
+        <details class="md:hidden mb-md p-sm border border-light rounded bg-lighter">
+          <summary class="font-semibold">Documentation</summary>
+          {render /docs-nav}
+        </details>
+        <h1 class="mt-0">{page.title}</h1>
+        <p class="text-xl text-dark">{page.description}</p>
+        {slot}
+        <p id="copy-status" role="status" aria-live="polite" class="text-sm text-dark"></p>
+      </article>
+    </div>
+  </main>
+  {render /footer}
+</body>
+</html>

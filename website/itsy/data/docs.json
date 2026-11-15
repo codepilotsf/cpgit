@@ -1,0 +1,75 @@
+{
+  "groups": [
+    {
+      "title": "Get started",
+      "pages": [
+        {
+          "url": "/docs",
+          "title": "Getting started"
+        },
+        {
+          "url": "/docs/install",
+          "title": "Installation"
+        },
+        {
+          "url": "/docs/configuration",
+          "title": "Configuration and HTTPS"
+        }
+      ]
+    },
+    {
+      "title": "Use cpgit",
+      "pages": [
+        {
+          "url": "/docs/users-and-keys",
+          "title": "Users and SSH keys"
+        },
+        {
+          "url": "/docs/permissions",
+          "title": "Permissions"
+        },
+        {
+          "url": "/docs/repositories",
+          "title": "Repositories and lifecycle"
+        },
+        {
+          "url": "/docs/browsing",
+          "title": "Browse files and commits"
+        },
+        {
+          "url": "/docs/import-export",
+          "title": "Import and export"
+        }
+      ]
+    },
+    {
+      "title": "Operate the service",
+      "pages": [
+        {
+          "url": "/docs/status",
+          "title": "Status, storage and audit"
+        },
+        {
+          "url": "/docs/backup-recovery",
+          "title": "Backup and recovery"
+        },
+        {
+          "url": "/docs/security",
+          "title": "Security"
+        },
+        {
+          "url": "/docs/cli",
+          "title": "CLI and local API"
+        },
+        {
+          "url": "/docs/troubleshooting",
+          "title": "Troubleshooting"
+        },
+        {
+          "url": "/docs/development",
+          "title": "Source and development"
+        }
+      ]
+    }
+  ]
+}

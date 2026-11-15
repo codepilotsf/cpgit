@@ -1,0 +1,12 @@
+<nav aria-label="Documentation" data-docs-nav data-current-page="{page.path}" class="text-sm">
+  {#each data.docs.groups as group}
+  <p class="font-semibold mt-sm mb-xs px-xs">{group.title}</p>
+  <ul class="m-0 p-0 list-none">
+    {#each group.pages as guide}
+    <li class="m-0">
+      <a class="block px-xs py-xs rounded no-underline text-darker" href="{guide.url}">{guide.title}</a>
+    </li>
+    {/each}
+  </ul>
+  {/each}
+</nav>

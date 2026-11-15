@@ -13,9 +13,15 @@ proportions. Messaging emphasizes simplicity, speed and Rust, without invented
 benchmark figures. The full approval and direction contract are under the parent
 project's .impeccable directory.
 
-The current source repository redirects anonymous visitors to GitLab sign-in.
-The owner authorized deployment to cpgit.codepilot.com and publication of the
-clearly labeled Linux x86-64 installer preview. Its package includes MIT and
-third-party dependency notices. Source visibility remains unchanged; publishing
-additional releases and deploying the installed Git service require separate
-authorization.
+The owner authorized public source publication at `github.com/codepilotsf/cpgit`,
+while preserving the checkout's GitLab origin, and deployment of this website at
+cpgit.codepilot.com. The existing Linux x86-64 installer preview is immutable;
+it predates the essentials source update. Keep those availability boundaries
+explicit in the documentation. Additional release publication and Git-service
+deployment have their own authorization.
+
+The public documentation extends the existing site as a reading surface, using
+ItsyKit's documentation as the layout reference: grouped sticky navigation,
+current-page chapters, a readable article and mobile disclosure navigation.
+The header contains the home brand, Docs and an accessible GitHub icon button,
+above scrolling content with a translucent blurred background.

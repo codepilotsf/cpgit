@@ -1,0 +1,23 @@
+<!-- itsy
+title: Troubleshooting
+description: Start with the failed step, then inspect the service state before retrying.
+layout: /docs.layout.html
+-->
+<h2 class="pt-lg border-t border-light" id="installer-refuses-the-host">Installer refuses the host</h2>
+<p>Use <code>--plan</code> and read its prerequisite errors. The supported automatic install needs an empty, dedicated, already mounted ext4/XFS block filesystem on a different device from <code>/</code>. A directory, bind mount or network filesystem does not satisfy that boundary. Existing accounts/files or listeners cause refusal.</p>
+<p>The installer does not prepare disks, install OS packages, edit DNS or take over ports. A failed apply retains state for inspection. Do not repeatedly apply or remove service accounts/data to bypass the guard. Existing services need an upgrade runbook.</p>
+<h2 class="pt-lg border-t border-light" id="browser-cannot-connect">Browser cannot connect</h2>
+<p>Check service status and listeners. In automatic HTTPS mode, DNS must resolve to the host and 80/443 must be reachable and unused by other services. TLS-ALPN validation needs port 443 without a terminating proxy. Use proxy mode when you already terminate HTTPS.</p>
+<p>Staging ACME certificates are not browser-trusted; production issuance requires <code>--acme-production</code>. A certificate failure never enables HTTP sign-in. In proxy mode, preserve the configured Host and public HTTPS origin. Rewriting Host or posting from a different Origin is rejected.</p>
+<h2 class="pt-lg border-t border-light" id="sign-in-code-does-not-arrive">Sign-in code does not arrive</h2>
+<p>Confirm that a service admin enrolled the correct email on an enabled account. The generic browser response deliberately does not identify unknown/disabled addresses. Inspect private daemon logs and SMTP configuration for delivery failures; keep credentials out of shared logs and screenshots.</p>
+<p>A new code invalidates the prior one. Use it within ten minutes and five guesses. Delivery/guess throttles may require waiting. Use the authenticated CLI to correct enrollment on the existing identity. There is no public recovery bypass.</p>
+<h2 class="pt-lg border-t border-light" id="git-denies-a-clone-or-push">Git denies a clone or push</h2>
+<p>Use the exact clone URL, including a nondefault SSH port. Confirm your registered public key matches your client key, account is enabled and membership grants the needed role. A writer also needs an active repository with safe write admission. Revoked fingerprints cannot be re-enrolled.</p>
+<p>Display-name edits preserve clone routes; clone-name edits retire the previous named address. Use the current friendly URL or immutable UUID URL. Administrative SSH access does not grant repository access.</p>
+<h2 class="pt-lg border-t border-light" id="an-edit-is-stale-or-work-stays-pending">An edit is stale or work stays pending</h2>
+<p>Reload stale forms and review current values before submitting again. For pending/running jobs, inspect the operation record. An HTTP 202 response means accepted, not complete. Check capacity, barriers and active sessions. A failed operation retains evidence; resolve its cause before the explicit recovery path.</p>
+<h2 class="pt-lg border-t border-light" id="storage-is-low">Storage is low</h2>
+<p>Check actual free bytes <strong>and inodes</strong>, reservations and the configured target volume/quota. Archive and soft delete retain bytes. Do not purge or prune Git objects automatically. Follow <a href="/docs/status">Status and storage</a>.</p>
+<h2 class="pt-lg border-t border-light" id="browsing-cannot-show-a-file">Browsing cannot show a file</h2>
+<p>Browsing requires the essentials update. Large/binary/non-UTF-8 content, oversized trees and query bounds can require a clone. README images and relative links are intentionally removed. See <a href="/docs/browsing#preview-limits">browsing limits</a>.</p>

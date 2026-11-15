@@ -1,0 +1,169 @@
+<!-- itsy
+title: Backup and recovery
+description: An offline, complete-instance recovery path for operators.
+layout: /docs.layout.html
+-->
+<p><strong>Requires the essentials update.</strong> The original downloadable preview has repository bundle exports, but no full-instance backup command. Build the <a href="/docs/development">latest source</a>.</p>
+<p><code>gitsvc backup create</code>, <code>verify</code> and <code>restore</code> are offline operator commands,
+not a scheduler or remote-storage service. A Git bundle exports one repository;
+soft-delete restore requires the original disk. Neither replaces this backup.</p>
+<h2 class="pt-lg border-t border-light" id="contents-and-boundaries">Contents and boundaries</h2>
+<p>The archive contains the entire configured <code>data_root</code>: all repository bytes
+(including archived/deleted repositories), policy/users/keys/memberships, revoked
+fingerprint and route tombstones, audit, durable operations, retained uploads,
+staging and exports, volume marker, and any secrets already stored there.
+SQLite is captured with <code>VACUUM INTO</code>, which includes committed WAL transactions.
+The raw database/WAL/SHM and the live owner-lock file are excluded from the tree
+copy and replaced by the consistent database snapshot. No hooks execute.</p>
+<p>The service TOML and configured private SMTP file are included automatically.
+The operator must inventory <strong>every</strong> additional file needed on this host:</p>
+<ul>
+<li>Every private SSH host key used by either Git listener, including shared port
+22. Name individual key files with purpose <code>ssh-host-key</code>; include public key
+files too. At least one private OpenSSH key is required and must be mode 0600.</li>
+<li>Web configuration, private ACME cache or proxy certificate keys/configuration.</li>
+<li>Operator/bridge token files outside the data root and other required secrets.</li>
+<li>Dedicated SSH configuration, Git-only shared-SSH rules, systemd units/drop-ins,
+resource/PAM policy and host identity/group records needed for reconstruction.
+Record numeric UIDs/GIDs and the actual hard volume/quota boundary separately.</li>
+</ul>
+<p>Example <code>/secure/backup-inventory.json</code> (adapt paths after inspecting the host):</p>
+<pre class="border border-light" id="command-1" tabindex="0" aria-label="Code example 1"><code class="language-json">{&quot;paths&quot;:[
+  {&quot;path&quot;:&quot;/etc/gitsvc&quot;,&quot;purpose&quot;:&quot;configuration&quot;},
+  {&quot;path&quot;:&quot;/var/lib/gitsvc/ssh-host-keys/ssh_host_ed25519_key&quot;,&quot;purpose&quot;:&quot;ssh-host-key&quot;},
+  {&quot;path&quot;:&quot;/etc/ssh/ssh_host_ed25519_key&quot;,&quot;purpose&quot;:&quot;ssh-host-key&quot;},
+  {&quot;path&quot;:&quot;/etc/ssh/ssh_host_ed25519_key.pub&quot;,&quot;purpose&quot;:&quot;ssh-host-public-key&quot;},
+  {&quot;path&quot;:&quot;/var/lib/gitsvc-web/acme&quot;,&quot;purpose&quot;:&quot;tls-state&quot;},
+  {&quot;path&quot;:&quot;/secure/operator-token&quot;,&quot;purpose&quot;:&quot;operator-token&quot;}
+]}
+</code></pre>
+<button type="button" data-copy="command-1" class="text-sm">Copy code</button>
+<p>There is no automatic discovery of reverse-proxy dependencies or host SSH
+includes. Review <code>backup verify</code>'s manifest against the host inventory; omission
+of an external secret cannot be detected by a repository service. Include only
+necessary regular files/directories. Symlinks, hard-linked files, devices, sockets
+and non-UTF-8 filesystem names fail backup safely. Recreate the fixed binary/hook
+symlinks from the reviewed package; do not inventory executable symlinks.</p>
+<p>Excluded unless explicitly inventoried: OS/packages/binaries, DNS/firewall state,
+remote storage credentials, other applications, logs outside data_root, external
+snapshots, and all changes after the backup. Keep the matching reviewed binary,
+installation package, inventory and recovery encryption key off-server too. The
+initial format requires the exact service version and schema 5; it does not
+perform upgrades/downgrades. A backup contains old secrets and revocation state:
+reapply all revocations/denies since its timestamp before reopening access.
+A later purge does not erase copies in older backups.</p>
+<h2 class="pt-lg border-t border-light" id="maintenance-window-and-creation">Maintenance window and creation</h2>
+<ol>
+<li>
+<p>Block <strong>new Git logins</strong> on both listeners without stopping administrative
+SSH. Drain operations while the daemon runs. Resolve pending/failed work as
+appropriate; <code>pending</code> and <code>running</code> work must finish before backup. Failed
+purge intents must also be resolved: a partially removed repository cannot pass restore fsck.</p>
+</li>
+<li>
+<p>Stop the web process, daemon, dedicated Git listener and <strong>all Git workers</strong>,
+including shared-port SSH session scopes. Use the host-specific runbook; do
+not stop shared administrative SSH. Reconcile interrupted sessions offline
+if necessary. Keep configuration/certificate writers stopped too.</p>
+</li>
+<li>
+<p>Run as root when required to read private host keys and preserve all owners:</p>
+<pre class="border border-light" id="command-2" tabindex="0" aria-label="Code example 2"><code class="language-sh">umask 077
+gitsvc --config /etc/gitsvc/config.toml backup create --workers-stopped \
+  --inventory /secure/backup-inventory.json \
+  --output /secure/backups/instance-2026-11-15.cpgbackup
+gitsvc backup verify /secure/backups/instance-2026-11-15.cpgbackup \
+  &gt; /secure/backups/instance-2026-11-15.manifest.json
+</code></pre>
+<button type="button" data-copy="command-2" class="text-sm">Copy code</button>
+<p>The ownership lock rejects a concurrent daemon/offline operator. The stop flag
+is the operator's assertion about external SSH workers and configuration
+writers; it cannot prove these processes stopped. Never supply it to bypass a
+maintenance window. Backup does not start or stop services itself.</p>
+</li>
+<li>
+<p>Creation uses private temporary files, fsync and no-overwrite publication. It
+streams data with bounded buffers, verifies every checksum, then reports JSON
+<code>status=completed</code>. Provide space for the full uncompressed archive plus the
+SQLite snapshot outside data_root; no compression/deduplication is built in.
+Failed <code>.partial</code> files remain private for diagnosis and are never complete
+backups. Remove only proven task-owned temporaries after inspection.</p>
+</li>
+<li>
+<p>Restart the daemon, verify readiness/storage, then web/Git access. See the
+checks below. Restart after a failed backup only once its cause is understood.</p>
+</li>
+</ol>
+<p>All commands return 0 only on success, 1 on validation/I/O/operational failure;
+CLI argument errors return 2. Preserve the exit status in external scheduling.
+A final archive is mode 0600; manifests reveal paths/identity metadata and must
+also remain private. Checksums detect corruption, not malicious replacement.</p>
+<h2 class="pt-lg border-t border-light" id="encryption-off-server-copy-and-retention">Encryption, off-server copy and retention</h2>
+<p>Use existing encryption and transfer tools. Example with an existing GPG recovery
+recipient (verify its fingerprint separately; keep its private key off-server):</p>
+<pre class="border border-light" id="command-3" tabindex="0" aria-label="Code example 3"><code class="language-sh">umask 077
+gpg --output instance.cpgbackup.gpg --encrypt --recipient RECOVERY_FINGERPRINT \
+  /secure/backups/instance-2026-11-15.cpgbackup
+sha256sum instance.cpgbackup.gpg &gt; instance.cpgbackup.gpg.sha256
+scp -p instance.cpgbackup.gpg instance.cpgbackup.gpg.sha256 backup-host:private/cpgit/
+</code></pre>
+<button type="button" data-copy="command-3" class="text-sm">Copy code</button>
+<p>Use pinned SSH host identity, restricted backup-host access and encrypted storage;
+never upload plaintext archives or put secrets in URLs/argv/logs. Verify the
+remote checksum, retrieval, decryption and restore before calling the backup
+recoverable. Keep encryption keys/passphrases separate from archives. An existing
+host timer/cron can invoke the maintenance script and alert on any nonzero exit;
+use its existing facilities, with explicit restart/error handling. Do not schedule
+unattended stops of shared administrative SSH.</p>
+<p>Choose retention based on recovery needs and secret exposure; a practical starting
+policy is seven daily and four weekly verified encrypted copies, with one offline
+copy. Implement retention with the existing storage tool, never repository purge
+or Git pruning. Keep the last known restorable copy until a replacement is
+verified. Record backup timestamp, archive checksum, remote verification result,
+exit status and last successful restore rehearsal outside the lost instance.</p>
+<h2 class="pt-lg border-t border-light" id="restore-on-an-empty-replacement">Restore on an empty replacement</h2>
+<p>Keep replacement endpoints closed and all service/web/Git workers stopped. Install
+the matching reviewed binary and patched native Git/OpenSSH; do not initialize a
+new policy store. Recover using only off-server material:</p>
+<pre class="border border-light" id="command-4" tabindex="0" aria-label="Code example 4"><code class="language-sh">umask 077
+scp -p backup-host:private/cpgit/instance.cpgbackup.gpg .
+scp -p backup-host:private/cpgit/instance.cpgbackup.gpg.sha256 .
+sha256sum --check instance.cpgbackup.gpg.sha256
+gpg --output instance.cpgbackup --decrypt instance.cpgbackup.gpg
+chmod 600 instance.cpgbackup
+gitsvc backup verify &quot;$PWD/instance.cpgbackup&quot; &gt; verified-manifest.json
+sudo gitsvc backup restore &quot;$PWD/instance.cpgbackup&quot; /srv/recovery --workers-stopped
+</code></pre>
+<button type="button" data-copy="command-4" class="text-sm">Copy code</button>
+<p><code>/srv/recovery</code> <strong>must not exist</strong>, even as an empty directory or symlink. Its
+parent must exist. Restore verifies format/schema, manifest and all file hashes,
+paths and ownership feasibility before creating staging. It checks SQLite
+integrity/foreign keys and native full strict fsck of active/archived/deleted
+repositories before publishing the tree. Invalid input cannot overwrite an
+existing destination. I/O or native-validation failure retains a private staging
+tree and returns failure; it never starts services or exposes partial data.</p>
+<p>The result is <code>data/</code>, <code>system/&lt;original absolute path without leading slash&gt;</code>,
+and a private <code>recovery-manifest.json</code>. Numeric ownership/modes are preserved;
+root is required when archived owners differ from the invoking account. The
+outer directory remains 0700. Browser sessions and pending login codes are
+invalidated with an audit event; users sign in again. SSH keys, API token hashes,
+permissions, denies and tombstones retain their snapshot policy.</p>
+<p>Review the recovered host files, then install them deliberately on the empty
+replacement. Never recursively copy <code>system/</code> over <code>/</code> or overwrite another
+host's administrative SSH policy. Recreate recorded UIDs/GIDs, install the data
+on the intended empty bounded volume, restore its marker, validate actual volume/
+project quota, install configuration/secrets at their configured paths with the
+recorded ownership, and recreate trusted fixed hooks from the package. Adapt
+<code>data_root</code>, runtime/binary paths and UID/GID settings only if the replacement
+layout requires it; update matching repository ownership consistently. Do not
+retain <code>storage_boundary_confirmed=true</code> without verifying the new boundary.
+Certificate/SSH host identities must match the inventory. Restoring shared SSH
+host keys affects that replacement host's administrative identity too.</p>
+<p>Start the daemon with Git/web access still closed. Check <code>gitsvc status</code> and
+<code>/v1/storage</code>, inspect failed operations/audit, and reapply later revocations.
+Validate <code>sshd -t</code> and effective Git-only policy, UID/socket separation and worker
+resource limits. Check full ref maps/history, fresh clone and revoked-key denial
+on an explicitly disposable test repository; confirm HTTPS/session sign-in and
+private management isolation. Open access only after these pass. Endpoint/DNS and
+client-remote changes require their own authorization. A rootless local rehearsal
+cannot establish replacement-host isolation, quotas or public TLS.</p>

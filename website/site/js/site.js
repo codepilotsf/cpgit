@@ -13,3 +13,25 @@ document.addEventListener('click', async event => {
     if (status) status.textContent = 'Copy unavailable. Select the command text and copy it manually.';
   }
 });
+
+// Native page navigation works without JavaScript; this only marks the current guide.
+document.querySelectorAll('[data-docs-nav]').forEach(navigation => {
+  const link = [...navigation.querySelectorAll('a')].find(a => a.pathname === navigation.dataset.currentPage);
+  if (link) {
+    link.setAttribute('aria-current', 'page');
+    const chapters = document.createElement('ul');
+    chapters.className = 'pl-sm text-sm list-none';
+    document.querySelectorAll('.docs-content h2[id]').forEach(heading => {
+      const item = document.createElement('li');
+      const anchor = document.createElement('a');
+      anchor.href = '#' + heading.id;
+      anchor.textContent = heading.textContent;
+      anchor.className = 'block px-xs py-xs no-underline text-dark';
+      item.append(anchor);
+      chapters.append(item);
+    });
+    link.after(chapters);
+    const sidebar = navigation.closest('.docs-sidebar');
+    if (sidebar) sidebar.scrollTop = Math.max(0, link.offsetTop - sidebar.offsetTop - 120);
+  }
+});

@@ -1,0 +1,22 @@
+<!-- itsy
+title: Import and export
+description: Move supported branches and tags using native Git bundles and checksum manifests.
+layout: /docs.layout.html
+-->
+<h2 class="pt-lg border-t border-light" id="what-an-export-contains">What an export contains</h2>
+<p>A repository export produces <strong>two files</strong>: a self-contained Git bundle and its cpgit manifest. Download both. The manifest identifies refs, object format and checksum for verification and import. Exports are available to current repository admins and service admins for active or archived repositories.</p>
+<p>Exports are repository transfers. They do not include instance users, permissions, secrets, tombstones or the policy database. Use <a href="/docs/backup-recovery">offline instance backups</a> for a recoverable service copy.</p>
+<h2 class="pt-lg border-t border-light" id="export-a-repository">Export a repository</h2>
+<p>Start an export from the repository's console page and wait for its operation to complete. Download the bundle and manifest from the completed result. The service rechecks the session and current repository policy for each bounded download chunk. Revocation can stop later chunks; it cannot recall bytes already delivered.</p>
+<h2 class="pt-lg border-t border-light" id="prepare-an-import">Prepare an import</h2>
+<p>Service admins can import a self-contained bundle with a matching manifest into a <strong>new</strong> repository. For a normal source repository, prepare supported branch and tag refs:</p>
+<pre class="border border-light" id="command-1" tabindex="0" aria-label="Code example 1"><code class="language-sh">git bundle create repo.bundle --branches --tags
+git bundle verify repo.bundle
+</code></pre>
+<button type="button" data-copy="command-1" class="text-sm">Copy code</button>
+<p>A bundle alone is insufficient. Prepare its manifest using the exact <a href="https://github.com/codepilotsf/cpgit/blob/main/docs/api.md#portable-artifacts">bundle format contract</a>, including the supported refs and checksum. Extra bundle heads or unsupported namespaces are rejected. The browser manifest limit is 512 KiB. Existing native object/blob/ref, filesystem and capacity limits also apply.</p>
+<h2 class="pt-lg border-t border-light" id="upload-and-resume">Upload and resume</h2>
+<p>The browser uploads bounded chunks to a daemon-owned opaque upload ID. After a disconnect, find <strong>Retained uploads</strong> for the initiating admin and resume with the exact same files. The service checks offsets and retained bytes. Uploaded bundles may be submitted without uploading them again.</p>
+<p>After five minutes without activity, an upload's remaining capacity reservation expires; the bytes remain. Resume reacquires capacity. Abandoned inputs are not automatically deleted.</p>
+<h2 class="pt-lg border-t border-light" id="wait-for-validation">Wait for validation</h2>
+<p>An import becomes a repository only after native validation succeeds. A checksum or Git failure remains a failed operation with retained artifacts. Do not infer success from an accepted response or process exit alone. Inspect operation details and actual refs, and clone the result to verify the transfer.</p>

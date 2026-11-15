@@ -1,0 +1,30 @@
+<!-- itsy
+title: CLI and local API
+description: Manage the same service through an authenticated Unix socket.
+layout: /docs.layout.html
+-->
+<h2 class="pt-lg border-t border-light" id="operator-credentials">Operator credentials</h2>
+<p>The CLI uses the daemon's private management socket and a private operator token file. Run it as the authorized daemon identity. Never place a token in a URL, shell argument, source checkout or browser. The fresh installer writes its initial token privately under <code>DATA_ROOT/control/operator-token</code> and does not print it.</p>
+<h2 class="pt-lg border-t border-light" id="status-and-api-calls">Status and API calls</h2>
+<pre class="border border-light" id="command-1" tabindex="0" aria-label="Code example 1"><code class="language-sh">gitsvc --config /etc/gitsvc/config.toml status \
+  --token-file /secure/operator-token
+
+gitsvc api GET /v1/repositories \
+  --token-file /secure/operator-token
+</code></pre>
+<button type="button" data-copy="command-1" class="text-sm">Copy code</button>
+<p>Use <code>gitsvc [--config FILE] api METHOD PATH</code>. JSON bodies accept <code>--json</code> or <code>--body-file</code>. Versioned updates require <code>--if-match VERSION</code>; durable operations require a stable <code>--idempotency-key</code>. Follow paginated <code>next_after</code> values even if policy filtering leaves the current page empty.</p>
+<h2 class="pt-lg border-t border-light" id="enroll-an-existing-email">Enroll an existing email</h2>
+<p>As a service operator, first retrieve the existing user and current version, then patch that identity:</p>
+<pre class="border border-light" id="command-2" tabindex="0" aria-label="Code example 2"><code class="language-sh">gitsvc api GET /v1/users --token-file /secure/operator-token
+gitsvc api PATCH /v1/users/USER_UUID \
+  --token-file /secure/operator-token \
+  --if-match VERSION --json '{&quot;email&quot;:&quot;person@example.com&quot;}'
+</code></pre>
+<button type="button" data-copy="command-2" class="text-sm">Copy code</button>
+<p>This preserves the identity and its memberships. It invalidates pending codes and browser sessions. Do not create a replacement identity to repair enrollment.</p>
+<h2 class="pt-lg border-t border-light" id="durable-operations">Durable operations</h2>
+<p>Create/import/export and lifecycle calls return operation IDs. Poll <code>GET /v1/operations/ID</code> until completed or failed. Reusing the same idempotency key with the same request returns the original result; changing the request conflicts. An accepted replay does not mean the underlying work finished.</p>
+<h2 class="pt-lg border-t border-light" id="other-commands">Other commands</h2>
+<p><code>init</code>, <code>install-hooks</code>, <code>stage</code>, <code>download</code> and <code>recover</code> are separate operator commands. The essentials update adds offline <code>backup create</code>, <code>backup verify</code> and <code>backup restore</code>; these require the maintenance and inventory procedures in <a href="/docs/backup-recovery">backup and recovery</a>.</p>
+<p>Use <code>gitsvc --help</code> and each subcommand's <code>--help</code> for arguments. The complete <a href="https://github.com/codepilotsf/cpgit/blob/main/docs/api.md">API and bundle reference</a> lists routes, body fields, version rules, limits and error behavior. The operator API stays on a Unix socket; do not expose it through your HTTPS proxy.</p>

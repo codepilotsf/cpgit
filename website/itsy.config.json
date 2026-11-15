@@ -2,7 +2,10 @@
   "app": {
     "site_name": "cpgit"
   },
-  "redirects": {},
+  "redirects": {
+    "/install": "/docs/install",
+    "/source": "/docs/development"
+  },
   "dev": {
     "email_preview": true
   },

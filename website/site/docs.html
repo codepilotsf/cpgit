@@ -1,0 +1,23 @@
+<!-- itsy
+title: Getting started
+description: A small Rust Git service, managed from your browser.
+layout: /docs.layout.html
+-->
+<p>cpgit hosts private repositories with native Git and OpenSSH. The browser console handles people, SSH keys, permissions and repository management. It runs on your own server, without CP Hub, Node or a separate application database.</p>
+<h2 class="pt-lg border-t border-light" id="install-the-service">Install the service</h2>
+<p>Start with the <a href="/docs/install">installation guide</a>. One package includes the Rust executable, installer, configuration templates, systemd units and operator guides. Choose automatic HTTPS on ports 80/443 or a local HTTP port behind your existing HTTPS proxy.</p>
+<p>You need a fresh Linux server with systemd, Git, OpenSSH, Python 3.11+, a dedicated mounted data filesystem and an SMTP relay. The installer checks these prerequisites; it does not provision them.</p>
+<h2 class="pt-lg border-t border-light" id="make-your-first-repository">Make your first repository</h2>
+<ol>
+<li>Open your configured HTTPS address and sign in with your administrator email and its emailed code.</li>
+<li>Create a repository in the console. Pick its display name and default branch.</li>
+<li>Add your <strong>public</strong> SSH key in <a href="/docs/users-and-keys">SSH keys</a>.</li>
+<li>Copy the repository's clone URL and use your usual Git tools to clone or push.</li>
+<li>Create accounts for your team and <a href="/docs/permissions">grant repository access</a>.</li>
+</ol>
+<h2 class="pt-lg border-t border-light" id="find-the-right-guide">Find the right guide</h2>
+<p><a href="/docs/repositories">Repository management</a> explains names, clone URLs and lifecycle. <a href="/docs/import-export">Import and export</a> covers portable bundles. For operators, start with <a href="/docs/status">status and storage</a>, then <a href="/docs/security">security</a> and <a href="/docs/backup-recovery">backup and recovery</a>.</p>
+<h2 class="pt-lg border-t border-light" id="preview-and-essentials-update">Preview and essentials update</h2>
+<p>The downloadable <strong>0.1.0 Linux x86-64 preview</strong> includes the management console and fresh-host installer. Fresh-host installation, real SMTP and installed-service HTTPS still need target acceptance.</p>
+<p>The newer <strong>essentials update</strong> adds offline full-instance backup/recovery, an admin Status view, read-only file/commit browsing, session rotation and HSTS. These are available in the latest <a href="/docs/development">source</a>, but are <strong>not included in the original downloadable preview</strong>. Guides identify features that require the update. Deployment of the update is not evidence of fresh-host installer acceptance.</p>
+<p>cpgit is <a href="/license.txt">MIT licensed</a>. It has no web editor, issues, pull requests, CI, LFS or branch protection.</p>

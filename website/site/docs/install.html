@@ -1,14 +1,12 @@
 <!-- itsy
-title: Install cpgit
-description: Set up a small Rust Git service and browser management console on your Linux server.
+title: Installation
+description: From a fresh Linux server to your first repository.
+layout: /docs.layout.html
 -->
-<article class="container max-w-text py-lg">
-  <a href="/">cpgit home</a>
-  <h1 class="text-2xl">From server to first repository.</h1>
   <p>One package installs the Git service and its browser console. Start with a fresh Linux server, check the plan, then install.</p>
-  <p class="text-sm text-dark">Preview build. The GUI and installer pass local checks; fresh-host installation, real email delivery and public HTTPS still need target verification.</p>
+  <p class="text-sm text-dark">Original 0.1.0 preview. Offline instance backups, Status and code browsing require a <a href="/docs/development">newer source build</a>. The GUI and installer pass local checks; fresh-host installation, real email delivery and public HTTPS still need target verification.</p>
   <section aria-labelledby="before-heading">
-    <h2 id="before-heading">Before you start</h2>
+    <h2 class="pt-lg border-t border-light" id="before-heading">Before you start</h2>
     <ul>
       <li>Linux with systemd, Git, OpenSSH server and Python 3.11 or newer.</li>
       <li>A domain pointing to your server, with ports 80 and 443 available.</li>
@@ -18,38 +16,38 @@ description: Set up a small Rust Git service and browser management console on y
     <p>The installer checks prerequisites but does not install OS packages, prepare disks or change DNS. It refuses existing installations and service accounts.</p>
   </section>
   <section aria-labelledby="package-heading">
-    <h2 id="package-heading">1. Get the package</h2>
+    <h2 class="pt-lg border-t border-light" id="package-heading">1. Get the package</h2>
     <p>This preview provides a Linux x86-64 build, built on Ubuntu 26.04. Use a matching architecture and compatible libc, or build from source on your target system.</p>
     <div class="flex flex-wrap gap-sm my-sm">
       <a class="ui-button ui-brand-1" href="/downloads/cpgit-0.1.0-linux-x86_64.tar.gz" download>Download preview package</a>
       <a class="ui-button" href="/downloads/cpgit-0.1.0-linux-x86_64.tar.gz.sha256" download>SHA-256 checksum</a>
     </div>
     <p>Copy both files to the server. From their directory:</p>
-    <pre id="unpack-command"><code>sha256sum -c cpgit-0.1.0-linux-x86_64.tar.gz.sha256
+    <pre class="border border-light" id="unpack-command" tabindex="0"><code>sha256sum -c cpgit-0.1.0-linux-x86_64.tar.gz.sha256
 mkdir cpgit
 tar -xzf cpgit-0.1.0-linux-x86_64.tar.gz -C cpgit
 cd cpgit</code></pre>
     <button type="button" data-copy="unpack-command">Copy commands</button>
   </section>
   <section aria-labelledby="configure-heading">
-    <h2 id="configure-heading">2. Configure email</h2>
+    <h2 class="pt-lg border-t border-light" id="configure-heading">2. Configure email</h2>
     <p>Create a private SMTP configuration from the included example:</p>
-    <pre id="mail-command"><code>sudo install -m 600 config/mail.example.toml /root/cpgit-mail.toml
+    <pre class="border border-light" id="mail-command" tabindex="0"><code>sudo install -m 600 config/mail.example.toml /root/cpgit-mail.toml
 sudoedit /root/cpgit-mail.toml</code></pre>
     <button type="button" data-copy="mail-command">Copy commands</button>
     <p>Fill in your SMTP server, sender and credentials. The default uses required STARTTLS on port 587; verified implicit TLS on port 465 is also supported. Keep this file private.</p>
   </section>
   <section aria-labelledby="plan-heading">
-    <h2 id="plan-heading">3. Review and install</h2>
+    <h2 class="pt-lg border-t border-light" id="plan-heading">3. Review and install</h2>
     <p>Replace the example domain, email and mounted data path. Check the read-only plan first:</p>
-    <pre id="plan-command"><code>sudo python3 install.py --plan \
+    <pre class="border border-light" id="plan-command" tabindex="0"><code>sudo python3 install.py --plan \
   --data-root /srv/cpgit \
   --domain git.example.com \
   --admin-email you@example.com \
   --mail-config /root/cpgit-mail.toml</code></pre>
     <button type="button" data-copy="plan-command">Copy plan command</button>
     <p>When the plan passes and DNS and ports are ready, install with the same values:</p>
-    <pre id="apply-command"><code>sudo python3 install.py --apply --acme-production \
+    <pre class="border border-light" id="apply-command" tabindex="0"><code>sudo python3 install.py --apply --acme-production \
   --data-root /srv/cpgit \
   --domain git.example.com \
   --admin-email you@example.com \
@@ -58,13 +56,11 @@ sudoedit /root/cpgit-mail.toml</code></pre>
     <p><code>--apply</code> creates OS identities, configuration and services. <code>--acme-production</code> requests a trusted certificate and accepts the certificate authority’s terms. Omitting that flag uses ACME staging certificates, which browsers do not trust.</p>
   </section>
   <section aria-labelledby="signin-heading">
-    <h2 id="signin-heading">Open the console</h2>
+    <h2 class="pt-lg border-t border-light" id="signin-heading">Open the console</h2>
     <p>Visit your configured HTTPS domain and sign in with the administrator email you supplied. Enter the emailed code, create a repository, add your personal SSH public key, and copy the clone URL.</p>
     <p>Git SSH uses port 2222 by default. Administrative SSH is preserved. Choose another unused Git port with <code>--ssh-port</code>.</p>
     <h3>Already using an HTTPS reverse proxy?</h3>
     <p>Add <code>--mode proxy --http-port 8080</code> to both installer commands and omit <code>--acme-production</code>. Forward your existing HTTPS proxy to <code>127.0.0.1:8080</code> and preserve the original Host. The public browser address stays HTTPS.</p>
     <h3>Already running cpgit?</h3>
-    <p>This installer is for fresh hosts. Existing installations need an upgrade that preserves identities, repository storage and SSH configuration. Follow the browser upgrade guide in the package’s <code>docs/web.md</code>.</p>
+    <p>This installer is for fresh hosts. Existing installations need an upgrade that preserves identities, repository storage and SSH configuration. Follow <a href="/docs/configuration#existing-installations">the existing-installation upgrade guide</a>.</p>
   </section>
-  <p role="status" id="copy-status" aria-live="polite"></p>
-</article>

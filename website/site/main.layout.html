@@ -1,31 +1,9 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{page.title} · {app.site_name}</title>
-  <meta name="description" content="{page.description}">
-  <link rel="icon" href="/images/cpgit.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/css/navigation.css">
-  <link rel="stylesheet" href="/css/global.css">
-  <script src="/js/site.js" defer></script>
-</head>
+{render /head}
 <body class="flex flex-col min-h-screen m-0 p-0">
-  <header class="sticky top-0 bg-white bg-opacity-80 backdrop-blur-sm border-b border-light">
-    <nav class="container flex flex-wrap items-center justify-between gap-md py-xs" aria-label="Main navigation">
-      <a href="/" class="text-xl font-bold text-black no-underline">cpgit</a>
-      <div class="desktop-navigation">{render /navigation}</div>
-      <button class="mobile-menu-toggle" popovertarget="mobile-navigation" aria-label="Open navigation"><span aria-hidden="true"></span></button>
-      <div id="mobile-navigation" popover>
-        <div class="flex items-center justify-between gap-md mb-md"><strong>cpgit</strong><button popovertarget="mobile-navigation" popovertargetaction="hide" aria-label="Close navigation"></button></div>
-        <nav aria-label="Mobile navigation">{render /navigation}</nav>
-      </div>
-    </nav>
-  </header>
+  {render /header}
   <main id="main" class="flex-1 flex flex-col">{slot}</main>
-  <footer class="container flex flex-wrap justify-between gap-sm py-md border-t border-light text-dark text-sm">
-    <span>cpgit · Free and open source · <a href="/license.txt">MIT</a></span>
-    <span>Built in Rust. Website built with <a href="https://itsykit.dev">ItsyKit</a>.</span>
-  </footer>
+  {render /footer}
 </body>
 </html>

@@ -25,17 +25,22 @@ itsy dev --port 54841
 
 Open the printed local Website URL. Check with `itsy status`. There is no Node
 build step. Prewind 1.3.1 is vendored unchanged under `site/css/vendor/`, with its
-MIT notice. The public pages load local assets only. The native mobile popover
-and reduced-motion-aware page transitions come from the ItsyKit starter.
-Theme edits map its tokens to cpgit's approved neutral/blue identity. There are
-no new custom component selectors or a separate styling system.
+MIT notice. The public pages load local assets only. The simplified header stays visible at all widths. Documentation uses native
+mobile disclosure navigation and reduced-motion-aware page transitions.
+Theme edits map its tokens to cpgit's approved neutral/blue identity. Documentation adds a fixed-measure, viewport-bounded sticky sidebar, current-page
+link states and anchor offsets that Prewind cannot express. Other styling uses
+the existing utilities and tokens.
 
 ## Pages and content
 
 - `site/index.html`: GUI-first product page and capability summary.
-- `site/install.html`: prerequisites, complete plan/apply commands and proxy mode.
-- `site/source.html`: current repository access, source build and MIT license.
-- `site/main.layout.html`, `site/_navigation.html`: shared public shell.
+- `site/docs.html` and `site/docs/`: 14 guides including complete installation,
+  configuration, keys/roles, lifecycle, browsing, bundles, status, full-instance
+  recovery, security, CLI, troubleshooting and source builds.
+- `/install` and `/source` redirect to their corresponding documentation pages.
+- `site/main.layout.html`, `site/docs.layout.html`, shared private partials: public
+  shell, translucent header and documentation layout.
+- `itsy/data/docs.json`: grouped guide navigation.
 - `site/js/site.js`: progressive clipboard copying with manual fallback.
 - `site/images/management-console.png`: actual local console capture using
   synthetic people/repositories. The generated design mockup is not served.
@@ -56,8 +61,10 @@ website rollout. Use `itsy status` to inspect the configured branch and target.
 The initial activation and public verification are recorded in
 [the deployment report](../docs/deployments/2026-11-15-public-website.md).
 
-The current GitLab repository redirects anonymous visitors to sign-in; the source
-page says so. Source visibility remains a separate owner decision. Preserve the
+The owner authorized public source at `github.com/codepilotsf/cpgit`; the checkout
+retains its GitLab origin. The header uses the GitHub mark from ItsyKit’s existing
+MIT-licensed navigation. The original artifact is unchanged while source includes
+the essentials update. Preserve the
 preview labels: actual fresh-host installation, real email delivery and public
 HTTPS for an installed cpgit service still need target acceptance. The website's
 own certificate does not establish that acceptance.

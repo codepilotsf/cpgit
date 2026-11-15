@@ -79,8 +79,15 @@ components:
     padding: clamp(0.5rem, 0.4563rem + 0.2186vw, 0.6749rem) clamp(1.125rem, 0.9374rem
       + 0.938vw, 1.875rem)
   navigation:
-    backgroundColor: '{colors.ground}'
+    backgroundColor: rgb(255 255 255 / .8)
     textColor: '{colors.nav-ink}'
+  docs-navigation:
+    backgroundColor: '{colors.mist}'
+    textColor: '{colors.nav-ink}'
+    typography: '{typography.label}'
+    rounded: '{rounded.control}'
+    padding: '{spacing.sm}'
+    width: 15rem
   command:
     backgroundColor: '{colors.mist}'
     textColor: '{colors.ink}'
@@ -138,7 +145,7 @@ The frontmatter records colors actually used by public pages, the shell and comm
 ### Hierarchy
 
 - **Display:** `display` is the homepage’s bold h1, with a broader fluid range than the console’s heading.
-- **Headline:** `headline` is h2. `guide-title` uses that same size with h1 tracking on installation and source pages.
+- **Headline:** `headline` is h2. Documentation h1 uses the `display` size and tracking with semibold weight. The incumbent `guide-title` token is retained; the current docs layout does not use it.
 - **Title:** `title` is h3. The wordmark uses this size with bold weight and inherited body leading.
 - **Body:** `body` is the reading default. Paragraphs and lists use a (70ch) maximum, with direct main-container introductory paragraphs at (58ch).
 - **Label:** `label` is captions, supporting copy and footer text, in sentence case.
@@ -151,23 +158,25 @@ The frontmatter records colors actually used by public pages, the shell and comm
 
 The centered public container has a (1360px) maximum and fluid `lg` horizontal padding. The global container rule caps it to available width, including below the utility’s (360px) preferred minimum. The shell fills the viewport vertically; its main content grows to keep the footer at the bottom on short pages.
 
-The homepage uses a centered introduction, genuine full-width console image, open numbered steps and a capability table. Steps stack below (768px). Installation and source articles use the narrower (70ch) reading container. Tables wrap within the viewport; command blocks retain local horizontal overflow.
+The homepage uses a centered introduction, genuine full-width console image, open numbered steps and a capability table. Steps stack below (768px). Documentation uses a (70ch) article beside grouped navigation; the article can shrink without forcing the page wider than the viewport. Tables wrap within the viewport; command blocks retain local horizontal overflow.
 
 The existing fluid scale assigns `xs` to small gaps and table cells, `sm` to body rhythm and command padding, `md` to action groups and list indentation, and `lg` to section separation and container gutters. The `2xs` step separates list items. This is a fluid rhythm, not a new fixed grid.
 
-The header is sticky. At and below (640px), native popover navigation replaces desktop links. The footer wraps naturally.
+The header stays at the top of the viewport with stacking level (50), above scrolling content. Brand, Docs and the GitHub icon remain visible at every width. The footer wraps naturally.
+
+From (768px), documentation has a fixed-width (15rem / 240px) sidebar, an `lg` gap and a flexible article. The sidebar sticks at (6rem), scrolls independently within (100dvh − 7rem), and uses `sm` padding. Below (768px), an in-flow native Documentation disclosure above the article contains the same grouped navigation. Current-page h2 chapters appear beneath the active guide; h2 and h3 anchors leave a (6rem) scroll margin below the header.
 
 ## Elevation & Depth
 
-Public content is flat, separated by borders, pale fills and whitespace. The inherited sticky header has white fill at (.8) opacity and a small backdrop blur. Mobile navigation uses a translucent dark backdrop. Neither introduces a content-surface shadow.
+Public content is flat, separated by borders, pale fills and whitespace. The sticky header has white fill at (.8) opacity and a (16px) backdrop blur. Documentation navigation uses a pale fill and fine border; the mobile disclosure stays in the document flow without a backdrop. Neither introduces a content-surface shadow.
 
 **The Flat Surface Rule.** Use borders, pale fills and spacing for separation. Public content adds no surface shadows.
 
-Native same-origin navigation fades the main content over (240ms, ease), leaving the header steady. The mobile popover fades and translates (24px) over (180ms, ease). Both respect reduced motion. These inherited website navigation behaviors leave the installed console’s motion rules unchanged.
+Native same-origin navigation fades the main content over (240ms, ease), leaving the header steady. This fade respects reduced motion. The native documentation disclosure has no custom entry animation. These inherited website navigation behaviors leave the installed console’s motion rules unchanged.
 
 ## Shapes
 
-Modest `control` corners apply to public buttons, code blocks, inline code and the screenshot. Surface rules are (1px). The table uses horizontal separators and pale row-heading cells. The mobile panel is an edge-aligned rectangle.
+Modest `control` corners apply to public buttons, code blocks, inline code and the screenshot. Surface rules are (1px). The table uses horizontal separators and pale row-heading cells. Documentation sidebar and disclosure use the same modest corners as controls.
 
 ## Components
 
@@ -177,7 +186,11 @@ Primary links use Action Blue and white text; secondary download/checksum and co
 
 ### Navigation
 
-The sticky header uses a fine bottom rule, bold text wordmark and ordinary text links. The native mobile popover has a (48px) menu trigger, (44px) close control and panel up to (22rem) wide and (100dvh) high. Native light-dismiss and keyboard behavior remain available. No client router intercepts links.
+The sticky translucent header uses a fine bottom rule and contains only the bold home wordmark, Docs text link and an accessible GitHub SVG icon button. The icon is (24px) within the shared bordered control, with `xs` horizontal padding and a (3rem) minimum height. This inventory is shared by desktop and mobile. No client router intercepts links.
+
+### Documentation navigation
+
+Grouped links use `label` type, semibold group names and `xs` link padding. Hover uses Fine Divider; the active guide uses Pale Blue, Deep Blue text and semibold weight with `aria-current="page"`. JavaScript adds the current article’s h2 chapter links beneath that guide and brings the current guide into the sidebar viewport. Native page links and the mobile details/summary disclosure work without JavaScript; current-page marking and chapter insertion are enhancements. Chapter links use Muted Slate and an indented list. The native summary retains its marker and keyboard behavior.
 
 ### Product image
 

@@ -1,0 +1,28 @@
+<!-- itsy
+title: Repositories and lifecycle
+description: Create a repository, share its clone URL, and manage its lifecycle deliberately.
+layout: /docs.layout.html
+-->
+<h2 class="pt-lg border-t border-light" id="create-and-clone">Create and clone</h2>
+<p>A service admin can create a repository in the console. Set its display name, default branch, object format and allocation as appropriate. The service creates it through a durable operation; wait for <strong>completed</strong> before treating it as ready.</p>
+<p>Copy the SSH URL from the repository. On a default fresh installation it resembles:</p>
+<pre class="border border-light" id="command-1" tabindex="0" aria-label="Code example 1"><code class="language-sh">git clone ssh://git@git.example.com:2222/example-project.git
+</code></pre>
+<button type="button" data-copy="command-1" class="text-sm">Copy code</button>
+<p>Your account needs a personal SSH key and the appropriate membership. For an empty repository, push your first branch with your usual Git client. The console does not edit files or create commits.</p>
+<h2 class="pt-lg border-t border-light" id="names-and-stable-identity">Names and stable identity</h2>
+<p>The display name is a label. A separate clone name determines the friendly SSH route. Changing only the display name preserves the URL. Changing the clone name retires the old named address; update clients to the new URL or use the immutable UUID route.</p>
+<p>Repository UUIDs and physical storage paths do not change. Names remain reserved while archived or deleted. A permanently purged repository's UUID and names stay reserved forever.</p>
+<h2 class="pt-lg border-t border-light" id="archive-delete-and-restore">Archive, delete and restore</h2>
+<ul>
+<li><strong>Archive:</strong> keeps reads available and blocks writes after draining them.</li>
+<li><strong>Unarchive:</strong> returns to active after current storage checks.</li>
+<li><strong>Delete:</strong> blocks all Git access and retains bytes.</li>
+<li><strong>Restore:</strong> changes a deleted repository to <strong>archived</strong>, under current permissions. Unarchive separately when writes should resume.</li>
+</ul>
+<p>These actions do not recover a lost disk or undo a force-push. Use <a href="/docs/backup-recovery">full-instance recovery</a> for disaster recovery, and protect important Git history through your own operational policy.</p>
+<h2 class="pt-lg border-t border-light" id="permanent-purge">Permanent purge</h2>
+<p>Only a service admin can permanently purge. It requires the exact current display name, expected version and stable operation identity. The service drains sessions/jobs and durably removes the repository and its owned artifacts. Failure keeps its access fence for explicit operator recovery.</p>
+<p>Purge is irreversible. It is never automatic or a storage-pressure remedy. Older backups may still contain the repository. Repository admins cannot perform this action.</p>
+<h2 class="pt-lg border-t border-light" id="operations-and-stale-edits">Operations and stale edits</h2>
+<p>Creation, lifecycle and exports return durable operation records. <strong>Pending</strong> and <strong>running</strong> are not completion; HTTP 202 means accepted. Check the final completed/failed result. A stale version is rejected rather than silently overwriting another edit. Inspect a failed operation before retrying; see <a href="/docs/status">Status</a>.</p>

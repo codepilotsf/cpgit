@@ -13,6 +13,10 @@ The essentials add offline full-instance recovery and read-only repository
 browsing. There is no backup scheduler, deploy-key system, CI runner, branch
 protection, web editing or LFS service.
 
+Website: https://cpgit.codepilot.com · [Documentation](https://cpgit.codepilot.com/docs)
+· [Public source](https://github.com/codepilotsf/cpgit). The downloadable 0.1.0
+preview predates the essentials update; build the current source for those additions.
+
 ## Browser management
 
 The GUI manages repositories, users, SSH keys, permissions, lifecycle, bundles,
