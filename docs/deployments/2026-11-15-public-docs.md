@@ -73,3 +73,24 @@ The docs explicitly separate this preview from newer essentials source features.
 No fresh-host installer acceptance, real off-site recovery, or Git-host SMTP/TLS
 acceptance is inferred from website publication. Future installer artifacts need
 a distinct filename/version, notices and separate publication authorization.
+
+## Subsequent service evidence update
+
+The owner subsequently reported essentials `79f053a` live at git.codepilot.com
+(release SHA-256
+`2c9475e75f9825caa66167a12b7179700513a463ca882e529d45f823e5806014`).
+The website overview, security, recovery, development and installation guides
+were updated from that owner-supplied deployment handoff. This website task did
+not contact or mutate the Git host or independently repeat its acceptance.
+
+Reported verification now includes trusted HTTPS/security headers and cookies,
+audited schema 4-to-5 preservation, distinct web UID isolation, unchanged SSH
+policies, external native Git/ref/audit checks, SMTP accepted/delivered status,
+and TLS cache persistence. A 1,722-entry production archive (2,615,604,983 bytes;
+SHA-256 `dc91dd80a831423ed8b060eb7521122de0c4ae8ab91f220866cfb93d725128fd`)
+was encrypted, transferred to Kirin and restored into a fresh network-isolated
+offline tree with full native Git fsck and SQLite validation. This supersedes
+loopback-only evidence, but not a public replacement boot/cutover, recurring
+backups/retention, independent renewal, full authenticated public browser journey
+or fresh-host installer acceptance. Those boundaries remain explicit. The
+original installer archive and checksum remain unchanged.

@@ -25,3 +25,11 @@ ItsyKit's documentation as the layout reference: grouped sticky navigation,
 current-page chapters, a readable article and mobile disclosure navigation.
 The header contains the home brand, Docs and an accessible GitHub icon button,
 above scrolling content with a translucent blurred background.
+
+The owner reported essentials commit `79f053a` deployed separately at
+git.codepilot.com with verified trusted HTTPS, SMTP delivery, UID isolation and
+encrypted off-server restoration into a fresh isolated offline tree. Keep the
+full authenticated public browser journey, renewal rehearsal, public replacement
+boot/cutover, recurring backup/retention and fresh-host installer acceptance
+explicitly unverified until further evidence. The immutable original installer
+preview is not that deployed essentials binary.

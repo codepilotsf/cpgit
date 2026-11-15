@@ -64,10 +64,12 @@ The initial activation and public verification are recorded in
 The owner authorized public source at `github.com/codepilotsf/cpgit`; the checkout
 retains its GitLab origin. The header uses the GitHub mark from ItsyKit’s existing
 MIT-licensed navigation. The original artifact is unchanged while source includes
-the essentials update. Preserve the
-preview labels: actual fresh-host installation, real email delivery and public
-HTTPS for an installed cpgit service still need target acceptance. The website's
-own certificate does not establish that acceptance.
+the essentials update. Preserve the preview labels: fresh-host installer acceptance
+remains pending. The owner reported the newer service live at git.codepilot.com
+with verified HTTPS, SMTP delivery, web-identity isolation and encrypted off-server
+restoration. Full authenticated public browser sign-in, independent certificate
+renewal, replacement-host boot/cutover and recurring backups/retention remain
+unverified. The website's certificate is separate from the Git service's evidence.
 
 Future deployments and releases require authorization. Do not use the activated
 Git server for disposable installer tests.

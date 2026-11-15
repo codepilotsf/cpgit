@@ -167,3 +167,7 @@ on an explicitly disposable test repository; confirm HTTPS/session sign-in and
 private management isolation. Open access only after these pass. Endpoint/DNS and
 client-remote changes require their own authorization. A rootless local rehearsal
 cannot establish replacement-host isolation, quotas or public TLS.</p>
+
+<h2 class="pt-lg border-t border-light" id="verified-off-server-recovery">Verified off-server recovery, 15 November 2026</h2>
+<p>The deployed essentials build produced a full production backup with 1,722 entries and 2,615,604,983 bytes. Its SHA-256 was <code>dc91dd80a831423ed8b060eb7521122de0c4ae8ab91f220866cfb93d725128fd</code>. The archive was encrypted, transferred off the Git server to a separate host, and restored into a fresh, network-isolated offline recovery tree. Native full Git fsck and SQLite validation passed.</p>
+<p>This advances the evidence beyond the earlier encrypted loopback rehearsal. It verifies the production backup, off-server transfer and offline restoration. It does not establish a public replacement-host boot/cutover, recurring backups or retention. Those require deliberate setup and acceptance using the procedures above. Keep encryption keys separate and validate the target volume, identities and current revocations before reopening access.</p>

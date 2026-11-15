@@ -33,8 +33,12 @@ enroll the administrator email, then sign in with an emailed code. See the
 [browser installation and security guide](docs/web.md) for both modes, existing
 identity enrollment, package contents and target acceptance checks.
 
-The GUI is a local development candidate. It has not been applied to the
-activated `git.codepilot.com` service.
+The essentials GUI is deployed at https://git.codepilot.com with verified trusted
+HTTPS, SMTP delivery, separate web-identity isolation and encrypted off-server
+offline restoration. The complete authenticated public browser journey,
+independent certificate renewal, public replacement-host boot/cutover and recurring
+backup/retention setup remain unverified. This existing-service upgrade does not
+establish fresh-host installer acceptance. See the [current deployment summary](https://cpgit.codepilot.com/docs#verified-deployment).
 
 ## Build and verify
 
