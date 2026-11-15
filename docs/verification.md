@@ -264,3 +264,25 @@ no release was published. The installer has syntax/read-only guard coverage only
 A fresh-host installation with actual systemd sandboxes, four separate OS UIDs,
 SMTP TLS and external delivery, real ACME issuance/renewal and public browser
 sign-in remains target acceptance. See [the browser runbook](web.md).
+
+## Public product website candidate, 15 November 2026
+
+The owner selected ItsyKit, GUI-first composition and explicit simplicity/Rust
+messaging, then approved using the generated concept as layout guidance with the
+real console screenshot at its natural proportions. The site preserves the
+existing neutral/blue visual system. ItsyKit 0.22.0 validates all three pages,
+layouts and metadata with `itsy status`.
+
+Local HTTP and browser checks verify navigation, full-size image access, command
+copying, local links/assets, the downloadable native package and matching SHA-256,
+MIT inclusion, and denial of private configuration/layout/guidance paths. Desktop
+1440px and mobile 390px captures show no horizontal document overflow; command
+blocks scroll locally. Fresh browser resource entries contain no external hosts.
+The canonical `mise exec -- bash scripts/check` also passes; dependencies are
+unchanged from the refreshed advisory audit recorded above.
+
+The current GitLab source URL redirects anonymous visitors to sign-in. The site
+states that limitation; repository visibility and public release hosting are
+pending owner direction. No site, release, DNS, active Git service or production
+credential was changed. Actual fresh-host installer/SMTP/HTTPS acceptance remains
+separate from this public website's local checks.

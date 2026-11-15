@@ -1,0 +1,41 @@
+{
+  "shots": [
+    {
+      "name": "install-desktop",
+      "path": "/home/sean/.t3/userdata/browser-artifacts/browser-screenshot-localhost-mwi6rsp1-992786da.png",
+      "width": 1440,
+      "full": true
+    },
+    {
+      "name": "install-mobile",
+      "path": "/home/sean/.t3/userdata/browser-artifacts/browser-screenshot-localhost-mwi6rt4v-ed4a3f54.png",
+      "width": 390,
+      "full": false
+    },
+    {
+      "name": "source-desktop",
+      "path": "/home/sean/.t3/userdata/browser-artifacts/browser-screenshot-localhost-mwi6rtw6-ab1bdaa7.png",
+      "width": 1440,
+      "full": true
+    },
+    {
+      "name": "desktop",
+      "path": "/home/sean/.t3/userdata/browser-artifacts/browser-screenshot-localhost-mwi6t93d-479337d3.png",
+      "width": 1440,
+      "full": true
+    },
+    {
+      "name": "mobile",
+      "path": "/home/sean/.t3/userdata/browser-artifacts/browser-screenshot-localhost-mwi6t9w9-4339d0ff.png",
+      "width": 390,
+      "full": true
+    },
+    {
+      "name": "not-found",
+      "path": "/home/sean/.t3/userdata/browser-artifacts/browser-screenshot-localhost-mwi6tam6-38d837d4.png",
+      "width": 390,
+      "full": false
+    }
+  ],
+  "note": "Synthetic actual GUI data. From top after motion settling. T3 proportionally rescales desktop PNGs; CSS viewports1440 and390."
+}

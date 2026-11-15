@@ -1,0 +1,22 @@
+<!-- itsy
+title: Source and license
+description: cpgit is free and open source under the MIT license. Find the development repository and local build instructions.
+-->
+<article class="container max-w-text py-lg">
+  <h1 class="mt-0 text-2xl">Small enough to understand.<br>Open for you to build.</h1>
+  <p>cpgit is written in Rust and licensed under MIT. Git and OpenSSH handle Git transport; cpgit manages authorization, repository lifecycle and the browser console.</p>
+  <p><a class="ui-button ui-brand-1" href="https://gitlab.codepilot.com/sean-schertell/cpgit">Open development repository</a></p>
+  <p class="text-sm text-dark">The development repository currently requires GitLab sign-in. Anonymous source access and a public release location are pending. The local preview package is available in the installation guide.</p>
+  <h2>Build from a source checkout</h2>
+  <p>Install the repository’s pinned Rust toolchain with mise, then build and verify:</p>
+  <pre id="build-command"><code>mise install
+mise exec -- cargo build --release --locked
+mise exec -- bash scripts/check
+bash scripts/package</code></pre>
+  <button type="button" data-copy="build-command">Copy build commands</button>
+  <p>The resulting archive is under <code>.local/packages/</code>. It includes the installer, configuration templates, systemd units and operator guides.</p>
+  <h2>MIT licensed</h2>
+  <p>Use, modify and redistribute cpgit under the <a href="/license.txt">MIT License</a>. Bundled third-party components retain their own licenses.</p>
+  <p><a href="/install">Continue to installation</a></p>
+  <p role="status" id="copy-status" aria-live="polite"></p>
+</article>

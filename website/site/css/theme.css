@@ -1,0 +1,116 @@
+/*
+  ----------------------------------------
+  Theme - Utility classes
+  ----------------------------------------
+*/
+
+/* System fonts preserve the approved cpgit identity without a font download. */
+
+:root {
+  /* Fonts */
+  --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-heading: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-color: var(--black);
+  --bg-color: var(--white);
+  --font-normal: 400;
+  --font-semibold: 600;
+  --font-bold: 700;
+
+  /* Brand Colors */
+  --brand-1: #245bd6; /* cpgit action blue */
+  --brand-1-light: #edf3ff;
+  --brand-2: #173c84;
+  --brand-2-light: oklch(90.1% 0.058 230.902); /* supporting color */
+  --brand-3: oklch(51.1% 0.096 186.391); /* Teal 700 */
+  --brand-3-light: oklch(91% 0.096 180.426); /* Teal 200 */
+  --brand-4: oklch(51.8% 0.253 323.949); /* Fuschia 700 */
+  --brand-4-light: oklch(90.3% 0.076 319.62); /* Fuschia 200 */
+
+  /* Neutral Colors */
+  --black: #1f2937;
+  --darker: #344257;
+  --dark: #556274;
+  --midtone: #727e8e;
+  --light: #dce2e9;
+  --lighter: #f6f8fa;
+  --white: white;
+
+  /* Semantic Colors */
+  --success: oklch(62.7% 0.194 149.214); /* Green 600 */
+  --success-light: oklch(96.2% 0.044 156.743); /* Green 100 */
+  --info: oklch(54.6% 0.245 262.881); /* Blue 600 */
+  --info-light: oklch(93.2% 0.032 255.585); /* Blue 100 */
+  --warning: oklch(64.6% 0.222 41.116); /* Orange 600 */
+  --warning-light: oklch(95.4% 0.038 75.164); /* Orange 100 */
+  --error: oklch(50.5% 0.213 27.518); /* Red 700 */
+  --error-light: oklch(93.6% 0.032 17.717); /* Red 100 */
+  --link: var(--brand-1);
+  --highlight: oklch(94.5% 0.129 101.54); /* Yellow 200 */
+
+  /* Border & Outline Widths */
+  --border: 1px;
+  --border-sm: 0.5px;
+  --border-lg: 2px;
+
+  /* Border Radius */
+  --rounded: 8px;
+  --rounded-sm: 0.125rem;
+  --rounded-lg: 1rem;
+
+  /* Shadow */
+  --shadow: 0 4px 4px 1px rgb(0 0 0 / 0.15), 0 2px 4px -2px rgb(0 0 0 / 0.25);
+  --shadow-sm:
+    0 2px 3px -0.5px rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+  --shadow-lg:
+    0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+
+  /* Width Constraints */
+  --max-w-text: 70ch;
+  --max-w-form: 40rem;
+
+  /* Container */
+  --container-max: 1360px;
+  --container-padding: 0 var(--space-lg);
+
+  /* Forms */
+  --field-padding: 0.8rem;
+  --field-height: 3rem;
+  --field-border: var(--border) solid var(--light);
+  --field-bg: var(--white);
+  --field-focus-color: var(--brand-1);
+
+  /* Fluid Text Scale – Generated with: `npx prewindcss text`
+     Min viewport: 320px
+     Max viewport: 1600px
+     Min base size: 14px
+     Max base size: 18px
+     Min ratio: 1.25 - Major Third
+     Max ratio: 1.414 - Augmented Fourth
+  */
+  --text-sm: clamp(.875rem, .85rem + .1vw, .9375rem);
+  --text-base: clamp(1rem, .95rem + .2vw, 1.125rem);
+  --text-lg: clamp(1.094rem, 0.9695rem + 0.6212vw, 1.591rem);
+  --text-xl: clamp(1.375rem, 1.1rem + 1vw, 2rem);
+  --text-2xl: clamp(1.625rem, 1.2rem + 1.5vw, 2.25rem);
+  --text-3xl: clamp(2rem, 1.4rem + 2vw, 3.25rem);
+  --text-4xl: clamp(2.67rem, 1.748rem + 4.611vw, 6.359rem);
+
+  /* Fluid Space Scale – Generated with: `npx prewindcss space`
+     Min viewport: 320px
+     Max viewport: 1600px
+     Min sm size: 12px
+     Max sm size: 18px
+     Min ratio: 1.5 - Perfect Fifth
+     Max ratio: 1.667 - Major Sixth
+  */
+  --space-3xs: clamp(0.2222rem, 0.2171rem + 0.02579vw, 0.2429rem);
+  --space-2xs: clamp(0.3333rem, 0.3155rem + 0.08938vw, 0.4048rem);
+  --space-xs: clamp(0.5rem, 0.4563rem + 0.2186vw, 0.6749rem);
+  --space-sm: clamp(0.75rem, 0.6563rem + 0.4688vw, 1.125rem);
+  --space-md: clamp(1.125rem, 0.9374rem + 0.938vw, 1.875rem);
+  --space-lg: clamp(1.688rem, 1.328rem + 1.798vw, 3.126rem);
+  --space-xl: clamp(2.531rem, 1.861rem + 3.35vw, 5.211rem);
+  --space-2xl: clamp(3.797rem, 2.574rem + 6.113vw, 8.688rem);
+  --space-3xl: clamp(5.695rem, 3.499rem + 10.98vw, 14.48rem);
+  --space-4xl: clamp(8.543rem, 4.643rem + 19.5vw, 24.14rem);
+}

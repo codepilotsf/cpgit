@@ -1,0 +1,13 @@
+{
+  "app": {
+    "site_name": "cpgit"
+  },
+  "redirects": {},
+  "dev": {
+    "email_preview": true
+  },
+  "admin": {
+    "emails": [],
+    "session_idle_days": 30
+  }
+}

@@ -36,6 +36,10 @@ activated `git.codepilot.com` service.
 Linux, Git, OpenSSH client/server, a C compiler, Python 3, and the pinned Rust
 toolchain are required. SQLite 3.54.1 is bundled by the locked dependency tree.
 
+The separate public product site lives in [website/](website/README.md). It uses
+ItsyKit, a real GUI preview and a short installation guide. Its local preview
+and package preparation commands do not deploy the site or publish a release.
+
 ```sh
 mise install
 mise exec -- cargo build --locked --release

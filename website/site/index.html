@@ -1,0 +1,46 @@
+<!-- itsy
+title: Simple Git hosting. Built in Rust.
+description: A small, responsive Git service built in Rust. Host private repositories on your server and manage access in your browser. Free and MIT licensed.
+-->
+<section class="container pt-md pb-lg">
+  <div class="text-center">
+    <h1 class="mt-0 font-bold">Simple Git hosting. Built in Rust.</h1>
+    <p class="mx-auto">A lean, responsive home for your private repositories.<br>Native Git and OpenSSH, with a simple browser console for the rest.</p>
+    <div class="flex flex-wrap items-center justify-center gap-md my-md">
+      <a class="ui-button ui-brand-1" href="/install">Install cpgit</a>
+      <span class="text-dark text-sm">Free and open source · MIT</span>
+    </div>
+  </div>
+  <figure class="m-0">
+    <a href="/images/management-console.png" aria-label="Open the management console screenshot at full size">
+      <img class="w-full h-auto border border-light rounded" src="/images/management-console.png" width="1280" height="800" alt="The cpgit console: repository list, access roles, storage and the selected repository’s clone URL">
+    </a>
+    <figcaption class="text-center text-dark text-sm mt-xs">Management console · example data. Select the image for a closer look.</figcaption>
+  </figure>
+</section>
+<section class="container pb-lg" aria-labelledby="start-heading">
+  <h2 id="start-heading" class="mt-0">From server to first repository.</h2>
+  <ol class="flex flex-col md:flex-row gap-lg pl-md max-w-full">
+    <li class="flex-1 mt-0"><strong>Get the package</strong><p>One download includes the Rust service, web console and installer.</p></li>
+    <li class="flex-1 mt-0"><strong>Configure your server</strong><p>Choose a domain and Git storage, then connect SMTP for sign-in codes.</p></li>
+    <li class="flex-1 mt-0"><strong>Install and sign in</strong><p>Review the install plan, start the services and open your console.</p></li>
+  </ol>
+  <p><a href="/install">Read the installation guide</a></p>
+  <p class="text-sm text-dark">For a fresh Linux server with systemd, Git, OpenSSH and Python 3.11+. Requires a dedicated Git data filesystem and SMTP relay.</p>
+</section>
+<section id="features" class="container py-lg border-t border-light" aria-labelledby="features-heading">
+  <h2 id="features-heading" class="mt-0">The tools you need, close at hand.</h2>
+  <p>Get straight to repositories, people and access. The console follows the same permissions as the service.</p>
+  <table>
+    <tbody>
+      <tr><th scope="row">Repositories</th><td>Create and import repositories. Copy a clone URL and use your usual Git tools.</td></tr>
+      <tr><th scope="row">People and access</th><td>Manage personal SSH keys and reader, writer or repository-admin access. Sign in with an emailed code.</td></tr>
+      <tr><th scope="row">Archive and restore</th><td>Archive to block writes. Soft delete retains data; restoring returns a repository to archived.</td></tr>
+      <tr><th scope="row">Import and export</th><td>Move supported branches and tags with portable Git bundles and checksum manifests.</td></tr>
+      <tr><th scope="row">Audit and storage</th><td>Inspect policy actions, operation progress, disk headroom and repository allocation.</td></tr>
+    </tbody>
+  </table>
+  <p class="text-dark">cpgit focuses on hosting and management. Code browsing, issues, merge requests and CI are outside its scope.</p>
+  <a class="ui-button ui-brand-1 my-md" href="/install">Set up your server</a>
+  <p class="text-sm text-dark">Development preview. The GUI and installer pass local checks. Fresh-host installation, real SMTP delivery and public HTTPS still need verification.</p>
+</section>

@@ -1,0 +1,69 @@
+{
+  "title": "Choose the cpgit homepage opening",
+  "question": "Keep the familiar visual style. Which page structure should lead?",
+  "options": [
+    {
+      "id": "install-first",
+      "kind": "assigned",
+      "label": "Installation first",
+      "thesis": "Understand the tool, then follow a short numbered installation sequence.",
+      "viewport": "A broad title leads into download, configure and install; a real GUI preview follows.",
+      "risk": "The product preview arrives after the installation summary.",
+      "palette": [
+        "#ffffff",
+        "#1f2937",
+        "#245bd6",
+        "#f6f8fa"
+      ],
+      "materials": [
+        "flat interface surfaces",
+        "readable system sans"
+      ],
+      "comp": ".impeccable/mocks/decision/website/install-first.png"
+    },
+    {
+      "id": "scope-first",
+      "kind": "dealt",
+      "label": "Scope first",
+      "thesis": "See exactly what cpgit includes before deciding to install.",
+      "viewport": "An editorial scope ledger pairs capabilities with clear boundaries; installation is next.",
+      "risk": "Installation gets less attention in the first viewport.",
+      "palette": [
+        "#ffffff",
+        "#1f2937",
+        "#245bd6",
+        "#f6f8fa"
+      ],
+      "materials": [
+        "flat interface surfaces",
+        "readable system sans"
+      ],
+      "comp": ".impeccable/mocks/decision/website/scope-first.png"
+    },
+    {
+      "id": "product-first",
+      "kind": "dealt",
+      "label": "GUI first",
+      "thesis": "See the actual management console, then install it.",
+      "viewport": "A concise heading and install action lead into a large genuine product screenshot.",
+      "risk": "A wide screenshot needs expansion to read on phones.",
+      "palette": [
+        "#ffffff",
+        "#1f2937",
+        "#245bd6",
+        "#f6f8fa"
+      ],
+      "materials": [
+        "flat interface surfaces",
+        "readable system sans"
+      ],
+      "comp": ".impeccable/mocks/decision/website/product-first.png"
+    }
+  ],
+  "buildPath": {
+    "value": "comp",
+    "toggle": true
+  },
+  "reroll": true,
+  "steer": true
+}

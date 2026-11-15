@@ -1,0 +1,17 @@
+# macOS metadata
+.DS_Store
+._*
+
+# Temporary editor files
+*.swp
+*.swo
+*~
+
+# Local environment secrets
+.env
+.env.*
+!.env.example
+/itsy/runtime/
+
+# Prepared locally from the checked Rust package; never a release publication.
+/site/downloads/

@@ -61,7 +61,8 @@ changes to the activated service, production identities, DNS, data or remotes.
 - The owner selected a separate unprivileged Rust web process, with a restricted
   private connection to the policy daemon. The web process must not hold an
   operator credential or access the policy database or repository files. Email
-  transport configuration and HTTPS packaging remain implementation work;
+  transport configuration and HTTPS packaging are implemented locally and await
+  separate target-host acceptance;
   no external email provider has been selected.
 
 ## Brand Commitments
@@ -69,7 +70,9 @@ changes to the activated service, production identities, DNS, data or remotes.
 The confirmed public product name is **cpgit**. A public product website should
 promote the standalone tool and make installation instructions easy to follow.
 The owner selected free and open-source distribution under the **MIT License**.
-Public source/download locations remain undecided.
+Public source/download locations remain undecided. The public website should
+emphasize simplicity and speed, with the Rust implementation stated clearly;
+unmeasured performance comparisons or timing claims must not be invented.
 
 Use Impeccable and real Mobbin references. Keep the interface lightweight and
 focused on management. The owner selected the **Familiar standard** direction:
