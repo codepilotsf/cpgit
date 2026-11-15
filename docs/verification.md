@@ -372,3 +372,17 @@ unsupported content are documented in [status and browsing](status-and-browsing.
 The [security review](essentials-review.md) and [recovery runbook](backup-recovery.md)
 record procedures and boundaries. No production acceptance is inferred from these
 rootless and loopback checks.
+
+## Public documentation and source publication, 15 November 2026
+
+The owner authorized the simplified sticky translucent header, full ItsyKit-style
+docs and public source at codepilotsf/cpgit. Reviewed essentials `79f053a` was
+integrated through `6bbb147`; website implementation `8daa70b` was published to GitHub
+and activated at https://cpgit.codepilot.com/docs. GitLab origin was preserved.
+Full scripts/check and refreshed cargo audit pass; all 15 pages pass responsive
+checks at 390/768/1440px and public HTTP/anchor/canonical/sitemap checks. Header
+stacking, mobile disclosure, contained code scrolling and actual copying pass.
+Independent review/documentation is complete. The public package bytes remain
+unchanged and feature availability is explicit. The Git host was not contacted.
+See [the publication report](deployments/2026-11-15-public-docs.md) for exact
+commits, activation, shared-host preservation and remaining acceptance boundaries.
