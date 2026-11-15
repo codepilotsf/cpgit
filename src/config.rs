@@ -19,6 +19,9 @@ pub struct Config {
     pub lookup_uid: u32,
     pub git_gid: Option<u32>,
     pub lookup_gid: Option<u32>,
+    pub web_uid: Option<u32>,
+    pub web_gid: Option<u32>,
+    pub web_mail_file: Option<PathBuf>,
     pub public_ssh_host: String,
     pub public_ssh_port: u16,
     pub development: bool,
@@ -57,6 +60,9 @@ impl Default for Config {
             lookup_uid: 0,
             git_gid: None,
             lookup_gid: None,
+            web_uid: None,
+            web_gid: None,
+            web_mail_file: None,
             public_ssh_host: "git.example.com".into(),
             public_ssh_port: 22,
             development: false,
@@ -95,13 +101,37 @@ impl Config {
                     && !meta.file_type().is_symlink()
                     && meta.mode() & 0o022 == 0
                     && meta.uid() != value.git_uid
-                    && meta.uid() != value.lookup_uid,
+                    && meta.uid() != value.lookup_uid
+                    && Some(meta.uid()) != value.web_uid,
                 "unsafe configuration ownership"
             );
         }
         Ok(value)
     }
     pub fn validate(&self) -> Result<()> {
+        ensure!(
+            self.web_uid.is_some() == self.web_gid.is_some(),
+            "web UID and group must be configured together"
+        );
+        if let Some(uid) = self.web_uid {
+            ensure!(
+                self.development
+                    || (uid != 0
+                        && ![self.daemon_uid, self.git_uid, self.lookup_uid].contains(&uid)),
+                "web identity must be distinct and unprivileged"
+            );
+            ensure!(
+                self.development
+                    || (self.web_gid != Some(0)
+                        && self.web_gid != self.git_gid
+                        && self.web_gid != self.lookup_gid),
+                "web group must be separate from Git and lookup groups"
+            );
+            ensure!(
+                self.web_mail_file.as_ref().is_some_and(|p| p.is_absolute()),
+                "web login requires a private mail configuration"
+            );
+        }
         for path in [
             &self.data_root,
             &self.runtime_root,
@@ -179,7 +209,8 @@ impl Config {
                         !meta.file_type().is_symlink()
                             && meta.mode() & 0o022 == 0
                             && meta.uid() != self.git_uid
-                            && meta.uid() != self.lookup_uid,
+                            && meta.uid() != self.lookup_uid
+                            && Some(meta.uid()) != self.web_uid,
                         "unsafe executable path ownership"
                     );
                 }

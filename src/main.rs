@@ -15,9 +15,17 @@ struct Cli {
 #[derive(Subcommand)]
 enum Commands {
     /// Initialize a new service; prints the bootstrap token exactly once.
-    Init,
+    Init {
+        #[arg(long)]
+        admin_email: Option<String>,
+    },
     /// Run the daemon on its private Unix sockets.
     Serve,
+    /// Run the separate browser service using its own non-secret configuration.
+    Web {
+        #[arg(long)]
+        web_config: PathBuf,
+    },
     /// Install fixed pre/post-receive entry points in a new or empty directory.
     InstallHooks,
     /// Call the authenticated management API. Use a mode-0600 token file.
@@ -172,13 +180,20 @@ async fn run() -> Result<()> {
         std::process::exit(code);
     }
     let cli = Cli::parse();
+    if let Commands::Web { web_config } = &cli.command {
+        return gitsvc::web::serve(web_config).await;
+    }
     let cfg = Config::load(&cli.config)?;
     match cli.command {
-        Commands::Init => println!(
+        Commands::Init { admin_email } => println!(
             "{}",
-            serde_json::to_string_pretty(&store::bootstrap(&cfg)?)?
+            serde_json::to_string_pretty(&store::bootstrap_with_email(
+                &cfg,
+                admin_email.as_deref()
+            )?)?
         ),
         Commands::Serve => api::serve(cfg).await?,
+        Commands::Web { .. } => unreachable!(),
         Commands::InstallHooks => gitsvc::ssh::install_hooks(&cfg)?,
         Commands::Api {
             method,

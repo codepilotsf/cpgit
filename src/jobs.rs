@@ -98,7 +98,7 @@ pub fn register(core: &mut Core, body: &Value) -> Result<Value> {
     )?;
     Ok(json!({"upload_id":upload,"bytes":manifest.bundle_bytes}))
 }
-fn validate_manifest(cfg: &Config, m: &Manifest) -> Result<()> {
+pub(crate) fn validate_manifest(cfg: &Config, m: &Manifest) -> Result<()> {
     ensure!(
         m.version == 1
             && crate::valid_id(&m.repository_id)
@@ -176,6 +176,10 @@ pub fn request_import(
         "UPDATE uploads SET consumed_by=? WHERE id=?",
         params![op, upload],
     )?;
+    // Browser resume metadata is temporary. The existing durable import/upload
+    // records own the retained bytes after consumption, including purge scope.
+    core.db
+        .execute("DELETE FROM web_uploads WHERE id=?", [upload])?;
     store::audit(
         &core.db,
         &caller.user_id,

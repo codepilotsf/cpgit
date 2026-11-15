@@ -1,0 +1,12 @@
+{
+  "seed": "seed:82bbf316df4c9c09",
+  "optionId": "canon",
+  "kind": "canon",
+  "label": "Familiar standard",
+  "buildPath": "code",
+  "buildPathFlipped": false,
+  "answerSource": "user chat",
+  "userAnswer": "let's go with familiar standard",
+  "html": ".impeccable/mocks/decision/canon.html",
+  "comparisonProducts": ["GitHub", "Gitea"]
+}

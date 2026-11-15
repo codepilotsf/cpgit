@@ -1,0 +1,44 @@
+{
+  "seed": "seed:82bbf316df4c9c09",
+  "mode": "operate",
+  "mechanism": "Manage private native Git hosting through current local policy, without requiring Hub.",
+  "audience_scene": "A developer or small-team administrator inspecting access, repository lifecycle and pending operations in a browser.",
+  "category_rut": "Generic metric dashboard and its terminal-themed opposite.",
+  "candidates": [
+    {
+      "index": 1,
+      "name": "Technical index",
+      "direction": "Technical documentation typography: cool white, slate-blue navigation, compact sans labels and tabular data; a selected repository reveals its access and lifecycle summary."
+    },
+    {
+      "index": 2,
+      "name": "Civic directory",
+      "direction": "Public-information identity: dark navy, white and restrained red; strong aligned names and direct status labels."
+    },
+    {
+      "index": 3,
+      "name": "Library catalogue",
+      "direction": "Bibliographic design: warm paper, burgundy and charcoal; a compact index with quiet descriptive metadata."
+    },
+    {
+      "index": 4,
+      "name": "Transit timetable",
+      "direction": "Printed timetable grammar: ivory, ink and amber; column rhythm makes operations and state changes scannable."
+    },
+    {
+      "index": 5,
+      "name": "Geological atlas",
+      "direction": "Atlas publishing: chalk, muted terracotta and blue; stable categorical colour accompanies explicit lifecycle labels."
+    },
+    {
+      "index": 6,
+      "name": "Engineering journal",
+      "direction": "Technical publishing: cool pale grey, deep indigo and restrained teal; precise type hierarchy and aligned measurements."
+    },
+    {
+      "index": 7,
+      "name": "Wayfinding",
+      "direction": "National-park wayfinding identity: deep pine shell, warm ivory work area and ochre selection; an explicit three-stage lifecycle strip anchors the selected repository."
+    }
+  ]
+}

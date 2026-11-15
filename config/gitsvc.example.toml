@@ -10,6 +10,10 @@ git_uid = 2001
 lookup_uid = 2002
 git_gid = 2001
 lookup_gid = 2002
+# Optional browser management: use a fourth, separate unprivileged identity.
+# web_uid = 2003
+# web_gid = 2003
+# web_mail_file = "/etc/gitsvc/mail.toml"
 public_ssh_host = "git.example.com"
 # Shared host SSH on port 22 uses packaging/sshd_git.conf; this is advertised
 # metadata, not a listener setting. Use 2222 for the separate legacy listener.

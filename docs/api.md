@@ -1,10 +1,13 @@
 # Local API and CLI
 
-The daemon serves HTTP/1 JSON on three filesystem-protected Unix sockets. Only
+The daemon serves HTTP/1 JSON on three native filesystem-protected Unix sockets. Only
 `management.sock` exposes management routes; it requires the daemon UID and a
 bearer token. This v1 has no TCP management listener. `lookup.sock` accepts only the
 configured lookup UID, and `sessions.sock` accepts only the Git UID. The latter
 two interfaces do not expose user creation, grants, tokens or arbitrary processes.
+When explicitly configured, a fourth `web.sock` accepts only the separate web
+UID and scoped browser sessions. It is not a TCP management listener or an
+operator-token endpoint. See [browser management](web.md).
 
 The CLI uses `gitsvc [--config FILE] api METHOD PATH --token-file FILE`. Add
 `--body-file FILE` or `--json JSON` for a body, `--if-match N` for a row version,
@@ -18,9 +21,12 @@ regular, private, and owned by the operator. `status`, `stage`, `download`, `ini
 | --- | --- |
 | `GET /v1/health/live` | Process liveness; peer UID still required, bearer token optional. |
 | `GET /v1/health/ready` | Service-admin status; commits a bounded SQLite write probe and checks volume identity/control headroom. Storage safety is reported separately. |
-| `POST /v1/users` | Service admin: `display_name`. Returns stable local ID/version. |
+| `POST /v1/users` | Service admin: `display_name`, optional `email` for browser OTP enrollment. Returns stable local ID/version. |
 | `GET /v1/users?after=ID` | Service admin, up to 100 records. |
-| `PATCH /v1/users/ID` | Service admin: optional `display_name`, `enabled`, `service_admin`; expected version required. Self-disable/demotion is rejected. |
+| `PATCH /v1/users/ID` | Service admin: optional `display_name`, `enabled`, `service_admin`, `email`; expected version required. Self-disable/demotion is rejected. Email enrollment preserves the existing identity and revokes its browser sessions/codes. |
+| `GET /v1/users/ID` | Service admin: user metadata, enrolled email and version. |
+| `GET /v1/me` | Current caller ID, display name, effective service-admin status and user version. |
+| `GET /v1/users/ID/keys?after=ID` | Owner/service admin: paginated labels, fingerprints and revocation state; no public-key text. |
 | `POST /v1/users/ID/keys` | `label`, single-line `public_key`. Service admin or same user with `keys` scope. |
 | `GET /v1/keys/ID` | Owner/admin: fingerprint, revocation and session-enforcement status; no submitted key text. |
 | `POST /v1/keys/ID/revoke` | Permanent tombstone; response distinguishes policy commit from remaining affected sessions. |
@@ -31,6 +37,7 @@ regular, private, and owned by the operator. `status`, `stage`, `download`, `ini
 | `GET /v1/repositories/ID` | Authorized metadata, lifecycle, admission barrier, quota/measurement, version, stable `clone_name` and `ssh_url`. |
 | `PATCH /v1/repositories/ID` | Admin role: optional `name`, `clone_name`, `default_branch`; service admin only for `quota_bytes`. Expected version required. Default-branch changes return an operation and block admissions until coordinated. |
 | `GET /v1/repositories/ID/memberships` | Repository/service admin. |
+| `GET /v1/repositories/ID/member-candidates?after=ID` | Repository/service admin: paginated enabled IDs/display names, without email addresses. |
 | `PUT /v1/repositories/ID/memberships` | Atomic `memberships: [{user_id, role}]` replacement; expected version. Roles: `reader`, `writer`, `admin`. No grant means deny. |
 | `POST /v1/repositories/ID/archive` | Active → archived, drains writes. |
 | `POST /v1/repositories/ID/unarchive` | Archived → active, rechecks storage. |
@@ -42,12 +49,14 @@ regular, private, and owned by the operator. `status`, `stage`, `download`, `ini
 | `POST /v1/uploads` | Admin/local CLI registration of an opaque `upload_id` and validated `manifest`; API never accepts a filesystem pathname or URL. |
 | `POST /v1/imports` | Admin: registered `upload_id`, optional `clone_name`, `quota_bytes`; imports into a new repository only. |
 | `GET /v1/operations/ID` | Authorized progress, status, bounded error code and artifact ID. |
+| `GET /v1/operations?after=ID` | Up to 100 scanned operations, filtered to current repository-admin/service-admin access; follow `next_after` through an empty filtered page. |
+| `GET /v1/web-uploads?after=ID` | Service admin: that caller's retained browser uploads; excludes consumed inputs. |
 | `POST /v1/repositories/ID/maintenance` | Service admin: `mode` = `check` or `repack`; coordinated explicit job. No aggressive GC or prune. |
 | `POST /v1/emergency-denies` | Service admin: `target_type` (`user`, `key`, `repository`), `target_id`, `reason`. Deny only. |
 | `POST /v1/emergency-denies/ID/clear` | Explicit audited removal of one deny. |
 | `GET /v1/sessions` | Service admin: outstanding sessions, heartbeat age and current policy status; no capabilities. |
 | `GET /v1/audit-events?after=N&repository_id=ID` | Up to 100 events; all events require service admin, filtered repository events require repository admin. |
-| `GET /v1/storage` | Service-admin free bytes/inodes, safety floor, reservations and boundary assertion. Archived/deleted data remains allocated. |
+| `GET /v1/storage` | Service-admin free bytes/inodes, safety floor, reservations, boundary assertion and `safe` flag. Diagnostics remain readable below the admission floor; write admission remains enforced. Archived/deleted data remains allocated. |
 
 Lifecycle and purge requests require both an expected repository version and an
 idempotency key. Create/import/export require idempotency keys. A retry with the

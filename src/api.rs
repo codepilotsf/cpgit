@@ -71,6 +71,7 @@ fn failure(error: anyhow::Error, request: &str) -> Reply {
         "conflict" => (409, "conflict"),
         "invalid_input" => (422, "invalid_input"),
         "too_large" => (413, "too_large"),
+        "rate_limited" => (429, "rate_limited"),
         "session admission limit" | "repository writer busy" => (429, "admission_limit"),
         "access denied" | "repository unavailable" | "repository transition in progress" => {
             (403, "access_denied")
@@ -108,6 +109,10 @@ async fn handle(
     };
     let request_copy = request.clone();
     let result = tokio::task::spawn_blocking(move || -> Result<Reply> {
+        if endpoint.kind == "web" {
+            ensure!(method == "POST", "not_found");
+            return crate::web_auth::dispatch(&endpoint.shared, &path, &input, peer.uid);
+        }
         if endpoint.kind == "sessions" && method == "POST" && path == "/pre-receive" {
             return Ok(Reply(
                 200,
@@ -152,7 +157,14 @@ pub async fn serve(cfg: Config) -> Result<()> {
     crate::jobs::recover(&shared)?;
     let mut handles = Vec::new();
     let (shutdown, rx) = tokio::sync::watch::channel(false);
-    for kind in ["management", "lookup", "sessions"] {
+    let kinds: Vec<_> = ["management", "lookup", "sessions", "web"]
+        .into_iter()
+        .filter(|kind| *kind != "web" || cfg.web_uid.is_some())
+        .collect();
+    if let Some(path) = &cfg.web_mail_file {
+        crate::web_auth::MailConfig::load(path, cfg.development)?;
+    }
+    for kind in kinds.iter().copied() {
         let path = cfg.socket(kind);
         if path.exists() {
             ensure!(
@@ -169,6 +181,8 @@ pub async fn serve(cfg: Config) -> Result<()> {
         if kind != "management"
             && let Some(gid) = if kind == "lookup" {
                 cfg.lookup_gid
+            } else if kind == "web" {
+                cfg.web_gid
             } else {
                 cfg.git_gid
             }
@@ -223,7 +237,7 @@ pub async fn serve(cfg: Config) -> Result<()> {
         .unwrap()
         .db
         .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
-    for kind in ["management", "lookup", "sessions"] {
+    for kind in kinds {
         fs::remove_file(cfg.socket(kind))?;
     }
     Ok(())
@@ -272,6 +286,20 @@ fn manage(
         .and_then(|v| v.strip_prefix("Bearer "))
         .context("unauthorized")?;
     let caller = store::authenticate(&core.db, token)?.context("unauthorized")?;
+    manage_as(core, &caller, method, path, query, headers, body, request)
+}
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn manage_as(
+    core: &mut Core,
+    caller: &Caller,
+    method: &str,
+    path: &str,
+    query: &str,
+    headers: &HeaderMap,
+    body: Value,
+    request: &str,
+) -> Result<Reply> {
+    core.cfg.verify_volume()?;
     ensure!(
         !store::denied(&core.db, "user", &caller.user_id)?,
         "forbidden"
@@ -279,7 +307,7 @@ fn manage(
     let parts: Vec<_> = path.trim_matches('/').split('/').collect();
     ensure!(parts.first() == Some(&"v1"), "not_found");
     if method == "GET" {
-        return read(core, &caller, &parts, query);
+        return read(core, caller, &parts, query);
     }
     ensure!(["POST", "PUT", "PATCH"].contains(&method), "not_found");
     let needs_idem = matches!(
@@ -333,7 +361,7 @@ fn manage(
     if let ("PATCH", ["v1", "repositories", repo_id]) = (method, parts.as_slice())
         && let Some(branch) = body.get("default_branch")
     {
-        let repo = core.caller_access(&caller, repo_id, true)?;
+        let repo = core.caller_access(caller, repo_id, true)?;
         etag(headers, repo.version)?;
         let branch = branch.as_str().context("invalid_input")?;
         git::valid_branch(&core.cfg, branch).map_err(|_| anyhow::anyhow!("invalid_input"))?;
@@ -346,7 +374,7 @@ fn manage(
     }
     core.db.execute_batch("BEGIN IMMEDIATE")?;
     let result = (|| {
-        let reply = mutate(core, &caller, method, &parts, headers, &body, request)?;
+        let reply = mutate(core, caller, method, &parts, headers, &body, request)?;
         if let Some(key) = key {
             ensure!(
                 !matches!(parts.as_slice(), ["v1", "tokens"]),
@@ -390,6 +418,80 @@ fn manage(
 }
 fn read(core: &mut Core, caller: &Caller, parts: &[&str], query: &str) -> Result<Reply> {
     let data = match parts {
+        ["v1", "me"] => {
+            let (name, version): (String, i64) = core.db.query_row(
+                "SELECT display_name,version FROM users WHERE id=?",
+                [&caller.user_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            json!({"id":caller.user_id,"display_name":name,"version":version,"service_admin":caller.admin})
+        }
+        ["v1", "users", uid, "keys"] => {
+            ensure!(caller.admin || *uid == caller.user_id, "not_found");
+            let mut stmt=core.db.prepare("SELECT id,label,fingerprint,revoked_at FROM ssh_keys WHERE user_id=? AND id>? ORDER BY id LIMIT 101")?;
+            let mut items=stmt.query_map(params![uid,page(query,"after").unwrap_or_default()],|r|Ok(json!({"id":r.get::<_,String>(0)?,"label":r.get::<_,String>(1)?,"fingerprint":r.get::<_,String>(2)?,"revoked_at":r.get::<_,Option<i64>>(3)?})))?.collect::<std::result::Result<Vec<_>,_>>()?;
+            let next = if items.len() > 100 {
+                items.get(99).map(|v| v["id"].clone())
+            } else {
+                None
+            };
+            items.truncate(100);
+            json!({"items":items,"next_after":next})
+        }
+        ["v1", "users", user] => {
+            admin(caller)?;
+            core.db.query_row("SELECT u.id,u.display_name,u.enabled,u.service_admin,u.version,a.email FROM users u LEFT JOIN web_accounts a ON a.user_id=u.id WHERE u.id=?",[user],|r|Ok(json!({"id":r.get::<_,String>(0)?,"display_name":r.get::<_,String>(1)?,"enabled":r.get::<_,bool>(2)?,"service_admin":r.get::<_,bool>(3)?,"version":r.get::<_,i64>(4)?,"email":r.get::<_,Option<String>>(5)?}))).optional()?.context("not_found")?
+        }
+        ["v1", "web-uploads"] => {
+            admin(caller)?;
+            let mut stmt=core.db.prepare("SELECT w.id,w.manifest,w.expected_bytes,w.received_bytes,w.finished FROM web_uploads w WHERE w.user_id=? AND w.id>? AND NOT EXISTS(SELECT 1 FROM uploads u WHERE u.id=w.id AND u.consumed_by IS NOT NULL) ORDER BY w.id LIMIT 101")?;
+            let mut items=stmt.query_map(params![caller.user_id,page(query,"after").unwrap_or_default()],|r|Ok(json!({"id":r.get::<_,String>(0)?,"manifest":serde_json::from_str::<Value>(&r.get::<_,String>(1)?).unwrap_or(Value::Null),"expected_bytes":r.get::<_,i64>(2)?,"received_bytes":r.get::<_,i64>(3)?,"finished":r.get::<_,bool>(4)?})))?.collect::<std::result::Result<Vec<_>,_>>()?;
+            let next = if items.len() > 100 {
+                items.get(99).map(|v| v["id"].clone())
+            } else {
+                None
+            };
+            items.truncate(100);
+            json!({"items":items,"next_after":next})
+        }
+        ["v1", "operations"] => {
+            let mut stmt=core.db.prepare("SELECT id,kind,repository_id,phase,status,error,updated_at FROM operations WHERE id>? ORDER BY id LIMIT 101")?;
+            let rows=stmt.query_map([page(query,"after").unwrap_or_default()],|r|Ok(json!({"id":r.get::<_,String>(0)?,"kind":r.get::<_,String>(1)?,"repository_id":r.get::<_,Option<String>>(2)?,"phase":r.get::<_,String>(3)?,"status":r.get::<_,String>(4)?,"error":r.get::<_,Option<String>>(5)?,"updated_at":r.get::<_,i64>(6)?})))?.collect::<std::result::Result<Vec<_>,_>>()?;
+            let next = if rows.len() > 100 {
+                rows.get(99).map(|v| v["id"].clone())
+            } else {
+                None
+            };
+            let items: Vec<_> = rows
+                .into_iter()
+                .take(100)
+                .filter(|v| {
+                    caller.admin
+                        || v["repository_id"]
+                            .as_str()
+                            .is_some_and(|repo| core.caller_access(caller, repo, true).is_ok())
+                })
+                .collect();
+            json!({"items":items,"next_after":next})
+        }
+        ["v1", "repositories", repo_id, "member-candidates"] => {
+            core.caller_access(caller, repo_id, true)?;
+            let mut stmt = core.db.prepare(
+                "SELECT id,display_name FROM users WHERE enabled=1 AND id>? ORDER BY id LIMIT 101",
+            )?;
+            let mut items = stmt
+                .query_map([page(query, "after").unwrap_or_default()], |r| {
+                    Ok(json!({"id":r.get::<_,String>(0)?,"display_name":r.get::<_,String>(1)?}))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            let next = if items.len() > 100 {
+                items.get(99).map(|v| v["id"].clone())
+            } else {
+                None
+            };
+            items.truncate(100);
+            json!({"items":items,"next_after":next})
+        }
         ["v1", "health", "ready"] => {
             admin(caller)?;
             ensure!(
@@ -402,7 +504,7 @@ fn read(core: &mut Core, caller: &Caller, parts: &[&str], query: &str) -> Result
         }
         ["v1", "storage"] => {
             admin(caller)?;
-            git::capacity(&core.cfg, core.reserved(), 0)?
+            git::capacity_report(&core.cfg, core.reserved())?
         }
         ["v1", "sessions"] => {
             admin(caller)?;
@@ -433,6 +535,19 @@ fn read(core: &mut Core, caller: &Caller, parts: &[&str], query: &str) -> Result
             admin(caller)?;
             let mut stmt=core.db.prepare("SELECT id,display_name,enabled,service_admin,version FROM users WHERE id>? ORDER BY id LIMIT 100")?;
             let rows=stmt.query_map([page(query,"after").unwrap_or_default()],|r|Ok(json!({"id":r.get::<_,String>(0)?,"display_name":r.get::<_,String>(1)?,"enabled":r.get::<_,bool>(2)?,"service_admin":r.get::<_,bool>(3)?,"version":r.get::<_,i64>(4)?})))?.collect::<std::result::Result<Vec<_>,_>>()?;
+            let mut rows = rows;
+            for user in &mut rows {
+                user["email"] = core
+                    .db
+                    .query_row(
+                        "SELECT email FROM web_accounts WHERE user_id=?",
+                        [user["id"].as_str().unwrap_or("")],
+                        |r| r.get::<_, String>(0),
+                    )
+                    .optional()?
+                    .map(Value::String)
+                    .unwrap_or(Value::Null);
+            }
             json!({"items":rows,"next_after":rows.last().map(|r|r["id"].clone())})
         }
         ["v1", "repositories"] => {
@@ -453,22 +568,22 @@ fn read(core: &mut Core, caller: &Caller, parts: &[&str], query: &str) -> Result
                     && (repo.state != "deleted"
                         || page(query, "include_deleted").as_deref() == Some("true"))
                 {
-                    items.push(repository_json(core, &repo)?);
+                    items.push(repository_json(core, &repo, caller)?);
                 }
             }
             json!({"items":items,"next_after":if has_more{scanned}else{None}})
         }
         ["v1", "repositories", repo_id] => {
-            repository_json(core, &core.caller_access(caller, repo_id, false)?)?
+            repository_json(core, &core.caller_access(caller, repo_id, false)?, caller)?
         }
         ["v1", "repositories", repo_id, "memberships"] => {
             core.caller_access(caller, repo_id, true)?;
             let mut stmt = core.db.prepare(
-                "SELECT user_id,role FROM memberships WHERE repository_id=? ORDER BY user_id",
+                "SELECT m.user_id,m.role,u.display_name FROM memberships m JOIN users u ON u.id=m.user_id WHERE repository_id=? ORDER BY user_id",
             )?;
             let rows = stmt
                 .query_map([repo_id], |r| {
-                    Ok(json!({"user_id":r.get::<_,String>(0)?,"role":r.get::<_,String>(1)?}))
+                    Ok(json!({"user_id":r.get::<_,String>(0)?,"role":r.get::<_,String>(1)?,"display_name":r.get::<_,String>(2)?}))
                 })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             json!({"items":rows})
@@ -501,7 +616,7 @@ fn read(core: &mut Core, caller: &Caller, parts: &[&str], query: &str) -> Result
     };
     Ok(Reply(200, data))
 }
-fn repository_json(core: &Core, repo: &store::Repository) -> Result<Value> {
+fn repository_json(core: &Core, repo: &store::Repository, caller: &Caller) -> Result<Value> {
     let mut v = serde_json::to_value(repo)?;
     let name = store::clone_name(&core.db, &repo.id)?;
     let port = if core.cfg.public_ssh_port == 22 {
@@ -510,6 +625,13 @@ fn repository_json(core: &Core, repo: &store::Repository) -> Result<Value> {
         format!(":{}", core.cfg.public_ssh_port)
     };
     v["clone_name"] = json!(name);
+    let role = store::role(&core.db, &caller.user_id, &repo.id)?;
+    v["role"] = json!(if caller.admin {
+        "service_admin"
+    } else {
+        role.as_deref().unwrap_or("reader")
+    });
+    v["can_manage"] = json!(caller.admin || role.as_deref() == Some("admin"));
     v["ssh_url"] = json!(format!(
         "ssh://git@{}{}/{}.git",
         core.cfg.public_ssh_host, port, name
@@ -526,8 +648,8 @@ fn mutate(
     request: &str,
 ) -> Result<Reply> {
     let fields: &[&str] = match (method, parts) {
-        ("POST", ["v1", "users"]) => &["display_name"],
-        ("PATCH", ["v1", "users", _]) => &["display_name", "enabled", "service_admin"],
+        ("POST", ["v1", "users"]) => &["display_name", "email"],
+        ("PATCH", ["v1", "users", _]) => &["display_name", "enabled", "service_admin", "email"],
         ("POST", ["v1", "users", _, "keys"]) => &["label", "public_key"],
         ("POST", ["v1", "tokens"]) => &["user_id", "scopes", "repositories", "expires_at"],
         ("POST", ["v1", "repositories"]) => &[
@@ -569,6 +691,9 @@ fn mutate(
                 "INSERT INTO users(id,display_name,enabled,created_at) VALUES(?,?,1,?)",
                 params![uid, name, now()],
             )?;
+            if let Some(email) = body.get("email") {
+                crate::web_auth::enroll(&core.db, &uid, email.as_str().context("invalid_input")?)?;
+            }
             store::bump(&core.db)?;
             store::audit(
                 &core.db,
@@ -592,6 +717,9 @@ fn mutate(
                 .optional()?
                 .context("not_found")?;
             etag(headers, version)?;
+            if let Some(email) = body.get("email") {
+                crate::web_auth::enroll(&core.db, uid, email.as_str().context("invalid_input")?)?;
+            }
             let enabled = boolean(body, "enabled", true)?;
             if !enabled {
                 ensure!(*uid != actor, "conflict");

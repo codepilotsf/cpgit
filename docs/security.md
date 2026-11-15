@@ -1,5 +1,39 @@
 # Security boundaries and failure semantics
 
+## Optional browser service
+
+The owner selected a separate unprivileged web process. Its dedicated socket is
+mode `0660` in a separate web group and checks the actual peer UID. The web UID
+cannot use the daemon-only operator socket. It holds no operator token, SMTP
+secret, policy database or repository filesystem access. The packaged systemd
+unit additionally makes the Git data tree inaccessible to that process.
+
+Email enrollment binds explicitly to an existing service user. The daemon owns
+OTP hashes, attempt budgets, expiry, email delivery and browser-session hashes.
+SMTP runs outside the policy mutex with bounded workers. Browser sessions are
+separate from API tokens, expire absolutely, and recheck current enabled/version,
+deny and repository policy. User changes invalidate prior sessions and codes.
+The restricted web interface excludes operator-token creation and bridge actor
+impersonation; ordinary management mutations retain their existing transaction,
+version, idempotency and audit checks.
+
+The public process enforces a configured Host and exact POST Origin, CSRF,
+host-only HttpOnly/Secure cookies, bounded requests, no-cache responses and a
+local-assets-only CSP. Automatic HTTPS fails closed on certificate errors;
+proxy mode binds local HTTP with a fixed public HTTPS origin. Forwarded headers
+cannot change that security context. Give production browser management its own
+hostname. An already compromised user's mailbox or browser session can exercise
+that user's current authority; this is not a second factor or a claim of safety
+against compromise of root or the policy daemon.
+
+Browser uploads use opaque IDs and bounded exact-offset chunks. Retained bytes
+survive disconnects; five-minute inactive admission leases release reservations
+without deleting data, and resume rechecks capacity. Consumed input uses the
+existing import and purge ownership records. Export streams reauthorize each
+bounded chunk and never give the web process an artifact pathname. A chunk
+already authorized or sent cannot be recalled. See [browser operations](web.md)
+for the complete contract and the separate target-host acceptance requirements.
+
 The daemon account owns the policy database, control directory and repository
 parents. Git workers can write repository leaves and known coordination locks,
 but cannot replace repository roots, policy, hooks, configuration, or binaries.

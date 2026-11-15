@@ -7,8 +7,29 @@ service's own SQLite policy, then executes native Git. Rails is not involved.
 The service provides local management, reader/writer/repository-admin roles,
 separate service administration, archive/soft-delete/restore, an explicit
 service-admin permanent purge, an audit log, storage admission checks, and portable
-Git bundles. There is no backup service, deploy-key system, web UI, CI runner,
+Git bundles. An optional standalone management GUI uses email one-time codes,
+with a separate unprivileged Rust web process and daemon-owned authorization.
+There is no backup service, deploy-key system, code browser, CI runner,
 branch protection, or LFS service.
+
+## Browser management
+
+The GUI manages repositories, users, SSH keys, permissions, lifecycle, bundles,
+audit and storage without CP Hub. It supports automatic HTTPS on ports 80/443
+or a configured loopback HTTP port behind an existing HTTPS reverse proxy.
+Regular users see their permitted repositories; repository and service admins
+receive the corresponding management controls.
+
+Build an installation archive with `bash scripts/package`. The fresh Linux/systemd
+installer checks a dedicated data filesystem and creates four separate service
+identities. It refuses existing installations; adding the GUI to an activated
+service is a separately reviewed upgrade. Configure an existing SMTP relay and
+enroll the administrator email, then sign in with an emailed code. See the
+[browser installation and security guide](docs/web.md) for both modes, existing
+identity enrollment, package contents and target acceptance checks.
+
+The GUI is a local development candidate. It has not been applied to the
+activated `git.codepilot.com` service.
 
 ## Build and verify
 

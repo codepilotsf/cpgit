@@ -1,0 +1,84 @@
+# cpgit
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+web
+
+## Stack
+
+Rust with the service's existing Axum dependency. Server-rendered HTML and CSS
+with minimal JavaScript. The owner selected this instead of ItsyKit.
+
+## Users
+
+Service administrators manage the installation. Regular users manage their own
+SSH keys and see only repositories allowed by their current permissions.
+Repository administrators manage their permitted repositories. Accounts are
+created by administrators; browser sign-in uses email one-time codes, never
+passwords.
+
+## Product Purpose
+
+A small, self-contained package for hosting private Git repositories on a server
+and managing them through a browser independently of CodePilot Hub.
+
+## Positioning
+
+A lightweight, no-frills alternative to larger self-hosted Git platforms. Native
+Git and OpenSSH perform Git transport; the existing local policy service owns
+permissions, lifecycle, storage safeguards and audit records.
+
+## Operating Context
+
+The GUI runs on the Git server. The owner selected automatic HTTPS on ports
+80/443 when configured with a domain, plus a configurable HTTP listener for use
+behind an existing reverse proxy. Email OTP requires configured email delivery.
+Development happens locally; this request does not authorize deployment or
+changes to the activated service, production identities, DNS, data or remotes.
+
+## Capabilities and Constraints
+
+- Management only: repositories, users, personal SSH keys, reader/writer/admin
+  memberships, archive/soft-delete/restore, import/export, audit and storage.
+- No repository file browser, commit/diff browser, issues, merge requests, CI,
+  registry, LFS service, deploy keys or automatic backups.
+- Preserve the authenticated private management boundary and current-policy
+  checks. A browser session must not inherit unrestricted operator authority.
+- Preserve immutable repository paths, fingerprint and route tombstones,
+  version checks, idempotency, durable operations and actual-ref audit evidence.
+- Archive and soft delete retain bytes. Restore returns to archived. The
+  existing service-admin permanent purge remains an explicit, irreversible
+  action with exact-name confirmation and the established safeguards.
+- Preserve Hub integration and its ownership rules. Resolve account enrollment
+  for existing service identities and membership authority before implementation
+  that depends on them; never silently duplicate identities or transfer authority.
+- The owner selected a separate unprivileged Rust web process, with a restricted
+  private connection to the policy daemon. The web process must not hold an
+  operator credential or access the policy database or repository files. Email
+  transport configuration and HTTPS packaging remain implementation work;
+  no external email provider has been selected.
+
+## Brand Commitments
+
+Use Impeccable and real Mobbin references. Keep the interface lightweight and
+focused on management. The owner selected the **Familiar standard** direction:
+conventional developer-tool navigation, a neutral sidebar, white workspace,
+readable repository tables and standard controls. Do not reopen the direction
+or add decorative visual metaphors. The owner confirmed **GitHub and Gitea** as
+the visual quality references. Their feature scope is not part of this product.
+
+## Evidence on Hand
+
+README.md, docs/security.md, docs/api.md, docs/verification.md and the unchanged
+git-service-build-plan.md describe the existing implementation. Deployment
+records describe the separately activated target. Mockup data must be labeled
+as illustrative and must not imply current server inventory or measured health.
+
+## Product Principles
+
+- Make current access and repository state easy to inspect before acting.
+- Report durable operation progress and verified completion honestly.
+- Keep everyday work simple and consequential actions deliberate.
+- Make the standalone installation useful without CP Hub.

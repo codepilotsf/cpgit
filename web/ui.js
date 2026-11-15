@@ -1,0 +1,52 @@
+'use strict';
+const copy = document.querySelector('[data-copy]');
+if (copy) copy.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(document.querySelector('#clone-url').textContent); copy.textContent = 'Copied'; }
+  catch { copy.textContent = 'Select and copy the URL'; }
+});
+const importForm = document.querySelector('#import-form');
+if (importForm) importForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  const status = document.querySelector('#import-status');
+  const submit = importForm.querySelector('button[type=submit]');
+  const csrf = importForm.elements.csrf.value;
+  const send = async (action, body) => {
+    const response = await fetch('/api/upload/' + action, {method:'POST', headers:{'Content-Type':'application/json','X-CSRF-Token':csrf}, body:JSON.stringify(body)});
+    if (!response.ok) throw new Error('Upload could not continue. Check your session, file and storage limits. Retained partial uploads require administrator review.');
+    return response.json();
+  };
+  submit.disabled = true;
+  try {
+    const file = document.querySelector('#bundle').files[0];
+    const manifestFile = document.querySelector('#manifest').files[0];
+    if (!file || !manifestFile || manifestFile.size > 512 * 1024) throw new Error('Choose a bundle and a manifest no larger than 512 KiB.');
+    const manifest = JSON.parse(await manifestFile.text());
+    if (file.size !== manifest.bundle_bytes) throw new Error('The bundle size does not match the manifest.');
+    status.textContent = 'Preparing upload…';
+    let upload_id = importForm.elements.upload_id.value;
+    let offset = 0;
+    if (upload_id) {
+      const saved = await send('status', {upload_id});
+      const canonical = value => value && typeof value === 'object' ? (Array.isArray(value) ? value.map(canonical) : Object.fromEntries(Object.entries(value).sort(([a],[b]) => a.localeCompare(b)).map(([k,v]) => [k,canonical(v)]))) : value;
+      if (JSON.stringify(canonical(saved.manifest)) !== JSON.stringify(canonical(manifest))) throw new Error('Choose the exact manifest used for the retained upload.');
+      offset = saved.next_offset;
+    } else {
+      ({upload_id} = await send('start', {manifest}));
+      importForm.elements.upload_id.value = upload_id;
+    }
+    while (offset < file.size) {
+      const bytes = new Uint8Array(await file.slice(offset, offset + 256 * 1024).arrayBuffer());
+      let binary = ''; for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+      const result = await send('chunk', {upload_id, offset, data:btoa(binary)});
+      if (result.next_offset !== offset + bytes.length) throw new Error('The upload offset changed. Stop and ask the administrator to inspect the retained upload.');
+      offset = result.next_offset;
+      status.textContent = 'Uploaded ' + Math.round(offset / Math.max(file.size, 1) * 100) + '%';
+    }
+    await send('finish', {upload_id});
+    importForm.elements.upload_id.value = upload_id;
+    importForm.submit();
+  } catch (error) { status.textContent = error.message; submit.disabled = false; }
+});
+if (document.querySelector('[data-operation-pending]')) setTimeout(() => location.reload(), 5000);
+
+if (matchMedia('(max-width:820px)').matches && new URLSearchParams(location.search).has('selected')) document.querySelector('#repository-summary')?.scrollIntoView();

@@ -1,0 +1,16 @@
+# Public web process configuration. Contains no policy or SMTP credentials.
+listen = "127.0.0.1:8080"
+public_origin = "https://git.example.com"
+socket = "/run/gitsvc/web.sock"
+daemon_uid = 2000
+# HTTP mode binds loopback and expects an existing HTTPS reverse proxy that
+# preserves Host. Forwarded headers never choose the host or authorize a request.
+development = false
+automatic_https = false
+
+# Standalone HTTPS: set listen="0.0.0.0:443", automatic_https=true,
+# acme_email="operator@example.com", acme_cache="/var/lib/gitsvc-web/acme".
+# Port 80 redirects GET/HEAD to the fixed HTTPS origin. TLS-ALPN-01 uses port 443.
+# acme_production=false uses the CA staging environment (not browser-trusted).
+# Select true deliberately for trusted certificates after checking DNS and ports.
+acme_production = false

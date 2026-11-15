@@ -50,6 +50,7 @@ impl Core {
             .map(|s| s.reserved)
             .sum::<u64>()
             .saturating_add(self.job_reservation)
+            .saturating_add(self.db.query_row("SELECT COALESCE(sum(expected_bytes-received_bytes),0) FROM web_uploads WHERE finished=0 AND last_activity>?",[now()-300],|r|r.get::<_,i64>(0)).ok().and_then(|v|u64::try_from(v).ok()).unwrap_or(u64::MAX))
     }
     pub fn access(&self, key: &str, repo_id: &str, write: bool) -> Result<(String, Repository)> {
         self.cfg.verify_volume()?;

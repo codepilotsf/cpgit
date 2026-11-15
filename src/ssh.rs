@@ -490,7 +490,8 @@ pub fn verify_hooks(cfg: &Config) -> Result<()> {
             ensure!(
                 meta.mode() & 0o022 == 0
                     && meta.uid() != cfg.git_uid
-                    && meta.uid() != cfg.lookup_uid,
+                    && meta.uid() != cfg.lookup_uid
+                    && Some(meta.uid()) != cfg.web_uid,
                 "Git workers must not control hooks"
             );
         }

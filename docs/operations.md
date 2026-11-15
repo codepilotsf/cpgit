@@ -10,6 +10,13 @@ Production/client-remote migration is still a separate step.
 
 ## Installation and bootstrap
 
+For the new standalone GUI package, see [browser installation](web.md). Its fresh
+installer refuses existing installations and service accounts. Do not use it or
+the rehearsal installer as an upgrade path for the activated service. Existing
+identity enrollment, schema compatibility, separate web UID, SMTP permissions and
+both HTTPS modes are described there. The manual headless procedure below remains
+supported when browser management is not configured.
+
 1. Inspect the actual Linux host, patched Git/OpenSSH versions, CPU/memory limits,
    native SSH account policy and persistent filesystem. Keep SQLite on a local filesystem, never NFS. Build the release binary
    with the pinned toolchain and `cargo build --locked --release`.

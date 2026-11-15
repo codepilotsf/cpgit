@@ -1,0 +1,59 @@
+{
+  "source": "Disposable local service; synthetic repositories and identities. No production data.",
+  "desktop_css": {
+    "width": 1440,
+    "height": 900
+  },
+  "mobile_css": {
+    "width": 390,
+    "height": 1460
+  },
+  "capture_note": "Desktop browser screenshots are proportionally resampled by T3 to 1280 pixels; mobile is captured at 2x. Full pages captured from top.",
+  "screenshots": [
+    {
+      "name": "mobile",
+      "path": "/home/sean/.t3/userdata/browser-artifacts/browser-screenshot-127-0-0-1-mwi4vndi-75f242d1.png",
+      "size": {
+        "mimeType": "image/png",
+        "width": 780,
+        "height": 2920
+      }
+    },
+    {
+      "name": "desktop",
+      "path": "/home/sean/.t3/userdata/browser-artifacts/browser-screenshot-127-0-0-1-mwi4w5ph-f211d688.png",
+      "size": {
+        "mimeType": "image/png",
+        "width": 1280,
+        "height": 800
+      }
+    },
+    {
+      "name": "repository",
+      "path": "/home/sean/.t3/userdata/browser-artifacts/browser-screenshot-127-0-0-1-mwi4vnsp-cf8109ca.png",
+      "size": {
+        "mimeType": "image/png",
+        "width": 1280,
+        "height": 2313
+      }
+    },
+    {
+      "name": "keys-empty",
+      "path": "/home/sean/.t3/userdata/browser-artifacts/browser-screenshot-127-0-0-1-mwi4vnyo-4be47bb4.png",
+      "size": {
+        "mimeType": "image/png",
+        "width": 1280,
+        "height": 800
+      }
+    },
+    {
+      "name": "purge-confirm",
+      "path": "/home/sean/.t3/userdata/browser-artifacts/browser-screenshot-127-0-0-1-mwi4vo2o-967cd5f9.png",
+      "size": {
+        "mimeType": "image/png",
+        "width": 1280,
+        "height": 800
+      }
+    }
+  ]
+}

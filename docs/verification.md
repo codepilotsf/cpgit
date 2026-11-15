@@ -233,3 +233,34 @@ changed; the canonical namespace step still needs a host that permits it. This
 worker did not independently re-run that container substitute. Dependencies are
 unchanged, so the previous `cargo audit` evidence is retained. No target host,
 production data, service, listener or remote was touched.
+
+
+## Standalone browser management candidate, 15 November 2026
+
+`mise exec -- bash scripts/check` passes for the local web candidate, including
+formatting, Clippy, thirty Rust tests, native Git/OpenSSH integration, the new
+HTTP/SMTP browser integration, three read-only installer guard tests, and real
+rootless byte and inode ENOSPC recovery. No disposable target installer or
+rehearsal was run against the activated service.
+
+The browser integration exercises emailed OTP and replay rejection, strict
+Host/Origin/CSRF checks, role visibility and denied operations, escaped content,
+stale edits, idempotent actions, native key revocation, interrupted/resumed bounded
+uploads, native bundle import/export with exact supported refs and checksum parity,
+retained-data lifecycle and current-policy session invalidation. Rust tests add
+OTP expiry/guess/delivery/audit failure, hashed secrets, wrong peer UID, blocked
+impersonation/operator tokens and transactional schema-5 migration failure.
+
+The rendered UI was inspected at 1440px desktop and 390px mobile widths with
+synthetic local identities/repositories. Real browser form submission exposed a
+Referrer-Policy incompatibility with strict Origin checking; `same-origin` now
+preserves the correct origin on native forms, and email/code submission succeeds.
+Mobile navigation, selected repository visibility, empty keys and exact-name purge
+confirmation were checked. Evidence is under `.impeccable/review/`.
+
+`cargo audit` refreshed the RustSec database and found no advisories in the 260
+locked dependencies. The local release archive is built with `scripts/package`;
+no release was published. The installer has syntax/read-only guard coverage only.
+A fresh-host installation with actual systemd sandboxes, four separate OS UIDs,
+SMTP TLS and external delivery, real ACME issuance/renewal and public browser
+sign-in remains target acceptance. See [the browser runbook](web.md).

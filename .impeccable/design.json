@@ -1,0 +1,675 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-15T17:59:39.397723+00:00",
+  "title": "Design System: cpgit",
+  "extensions": {
+    "colorMeta": {
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "tonalRamp": [
+          "oklch(15% 0.0085 256.85)",
+          "oklch(27% 0.0186 256.85)",
+          "oklch(39% 0.0288 256.85)",
+          "oklch(51% 0.0296 256.85)",
+          "oklch(63% 0.0296 256.85)",
+          "oklch(75% 0.0296 256.85)",
+          "oklch(87% 0.0154 256.85)",
+          "oklch(95% 0.0059 256.85)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted",
+        "tonalRamp": [
+          "oklch(15% 0.0095 256.56)",
+          "oklch(27% 0.0208 256.56)",
+          "oklch(39% 0.0322 256.56)",
+          "oklch(51% 0.0331 256.56)",
+          "oklch(63% 0.0331 256.56)",
+          "oklch(75% 0.0331 256.56)",
+          "oklch(87% 0.0172 256.56)",
+          "oklch(95% 0.0066 256.56)"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Line",
+        "tonalRamp": [
+          "oklch(15% 0.0033 252.09)",
+          "oklch(27% 0.0073 252.09)",
+          "oklch(39% 0.0112 252.09)",
+          "oklch(51% 0.0115 252.09)",
+          "oklch(63% 0.0115 252.09)",
+          "oklch(75% 0.0115 252.09)",
+          "oklch(87% 0.0060 252.09)",
+          "oklch(95% 0.0023 252.09)"
+        ]
+      },
+      "ground": {
+        "role": "neutral",
+        "displayName": "Ground",
+        "tonalRamp": [
+          "oklch(15% 0.0000 89.88)",
+          "oklch(27% 0.0000 89.88)",
+          "oklch(39% 0.0000 89.88)",
+          "oklch(51% 0.0000 89.88)",
+          "oklch(63% 0.0000 89.88)",
+          "oklch(75% 0.0000 89.88)",
+          "oklch(87% 0.0000 89.88)",
+          "oklch(95% 0.0000 89.88)"
+        ]
+      },
+      "rail": {
+        "role": "neutral",
+        "displayName": "Rail",
+        "tonalRamp": [
+          "oklch(15% 0.0010 247.86)",
+          "oklch(27% 0.0021 247.86)",
+          "oklch(39% 0.0033 247.86)",
+          "oklch(51% 0.0034 247.86)",
+          "oklch(63% 0.0034 247.86)",
+          "oklch(75% 0.0034 247.86)",
+          "oklch(87% 0.0018 247.86)",
+          "oklch(95% 0.0007 247.86)"
+        ]
+      },
+      "blue": {
+        "role": "primary",
+        "displayName": "Blue",
+        "tonalRamp": [
+          "oklch(15% 0.0566 263.08)",
+          "oklch(27% 0.1245 263.08)",
+          "oklch(39% 0.1924 263.08)",
+          "oklch(51% 0.1980 263.08)",
+          "oklch(63% 0.1980 263.08)",
+          "oklch(75% 0.1980 263.08)",
+          "oklch(87% 0.1030 263.08)",
+          "oklch(95% 0.0396 263.08)"
+        ]
+      },
+      "selected": {
+        "role": "primary",
+        "displayName": "Selected",
+        "tonalRamp": [
+          "oklch(15% 0.0050 264.49)",
+          "oklch(27% 0.0109 264.49)",
+          "oklch(39% 0.0168 264.49)",
+          "oklch(51% 0.0173 264.49)",
+          "oklch(63% 0.0173 264.49)",
+          "oklch(75% 0.0173 264.49)",
+          "oklch(87% 0.0090 264.49)",
+          "oklch(95% 0.0035 264.49)"
+        ]
+      },
+      "danger": {
+        "role": "secondary",
+        "displayName": "Danger",
+        "tonalRamp": [
+          "oklch(15% 0.0504 27.35)",
+          "oklch(27% 0.1108 27.35)",
+          "oklch(39% 0.1712 27.35)",
+          "oklch(51% 0.1762 27.35)",
+          "oklch(63% 0.1762 27.35)",
+          "oklch(75% 0.1762 27.35)",
+          "oklch(87% 0.0916 27.35)",
+          "oklch(95% 0.0352 27.35)"
+        ]
+      },
+      "button-hover": {
+        "role": "neutral",
+        "displayName": "Button Hover",
+        "tonalRamp": [
+          "oklch(15% 0.0020 247.90)",
+          "oklch(27% 0.0043 247.90)",
+          "oklch(39% 0.0067 247.90)",
+          "oklch(51% 0.0069 247.90)",
+          "oklch(63% 0.0069 247.90)",
+          "oklch(75% 0.0069 247.90)",
+          "oklch(87% 0.0036 247.90)",
+          "oklch(95% 0.0014 247.90)"
+        ]
+      },
+      "blue-hover": {
+        "role": "primary",
+        "displayName": "Blue Hover",
+        "tonalRamp": [
+          "oklch(15% 0.0520 262.88)",
+          "oklch(27% 0.1143 262.88)",
+          "oklch(39% 0.1766 262.88)",
+          "oklch(51% 0.1818 262.88)",
+          "oklch(63% 0.1818 262.88)",
+          "oklch(75% 0.1818 262.88)",
+          "oklch(87% 0.0946 262.88)",
+          "oklch(95% 0.0364 262.88)"
+        ]
+      },
+      "danger-line": {
+        "role": "secondary",
+        "displayName": "Danger Line",
+        "tonalRamp": [
+          "oklch(15% 0.0159 21.24)",
+          "oklch(27% 0.0349 21.24)",
+          "oklch(39% 0.0539 21.24)",
+          "oklch(51% 0.0555 21.24)",
+          "oklch(63% 0.0555 21.24)",
+          "oklch(75% 0.0555 21.24)",
+          "oklch(87% 0.0289 21.24)",
+          "oklch(95% 0.0111 21.24)"
+        ]
+      },
+      "danger-hover": {
+        "role": "secondary",
+        "displayName": "Danger Hover",
+        "tonalRamp": [
+          "oklch(15% 0.0047 22.08)",
+          "oklch(27% 0.0103 22.08)",
+          "oklch(39% 0.0159 22.08)",
+          "oklch(51% 0.0163 22.08)",
+          "oklch(63% 0.0163 22.08)",
+          "oklch(75% 0.0163 22.08)",
+          "oklch(87% 0.0085 22.08)",
+          "oklch(95% 0.0033 22.08)"
+        ]
+      },
+      "input-line": {
+        "role": "neutral",
+        "displayName": "Input Line",
+        "tonalRamp": [
+          "oklch(15% 0.0066 254.42)",
+          "oklch(27% 0.0146 254.42)",
+          "oklch(39% 0.0225 254.42)",
+          "oklch(51% 0.0232 254.42)",
+          "oklch(63% 0.0232 254.42)",
+          "oklch(75% 0.0232 254.42)",
+          "oklch(87% 0.0120 254.42)",
+          "oklch(95% 0.0046 254.42)"
+        ]
+      },
+      "focus": {
+        "role": "primary",
+        "displayName": "Focus",
+        "tonalRamp": [
+          "oklch(15% 0.0499 263.00)",
+          "oklch(27% 0.1098 263.00)",
+          "oklch(39% 0.1698 263.00)",
+          "oklch(51% 0.1748 263.00)",
+          "oklch(63% 0.1748 263.00)",
+          "oklch(75% 0.1748 263.00)",
+          "oklch(87% 0.0909 263.00)",
+          "oklch(95% 0.0350 263.00)"
+        ]
+      },
+      "nav-hover": {
+        "role": "neutral",
+        "displayName": "Nav Hover",
+        "tonalRamp": [
+          "oklch(15% 0.0023 253.85)",
+          "oklch(27% 0.0050 253.85)",
+          "oklch(39% 0.0078 253.85)",
+          "oklch(51% 0.0080 253.85)",
+          "oklch(63% 0.0080 253.85)",
+          "oklch(75% 0.0080 253.85)",
+          "oklch(87% 0.0042 253.85)",
+          "oklch(95% 0.0016 253.85)"
+        ]
+      },
+      "nav-selected": {
+        "role": "primary",
+        "displayName": "Nav Selected",
+        "tonalRamp": [
+          "oklch(15% 0.0048 259.42)",
+          "oklch(27% 0.0105 259.42)",
+          "oklch(39% 0.0162 259.42)",
+          "oklch(51% 0.0167 259.42)",
+          "oklch(63% 0.0167 259.42)",
+          "oklch(75% 0.0167 259.42)",
+          "oklch(87% 0.0087 259.42)",
+          "oklch(95% 0.0033 259.42)"
+        ]
+      },
+      "nav-current-ink": {
+        "role": "primary",
+        "displayName": "Nav Current Ink",
+        "tonalRamp": [
+          "oklch(15% 0.0367 261.89)",
+          "oklch(27% 0.0808 261.89)",
+          "oklch(39% 0.1249 261.89)",
+          "oklch(51% 0.1285 261.89)",
+          "oklch(63% 0.1285 261.89)",
+          "oklch(75% 0.1285 261.89)",
+          "oklch(87% 0.0668 261.89)",
+          "oklch(95% 0.0257 261.89)"
+        ]
+      },
+      "badge-neutral": {
+        "role": "neutral",
+        "displayName": "Badge Neutral",
+        "tonalRamp": [
+          "oklch(15% 0.0018 255.48)",
+          "oklch(27% 0.0039 255.48)",
+          "oklch(39% 0.0061 255.48)",
+          "oklch(51% 0.0063 255.48)",
+          "oklch(63% 0.0063 255.48)",
+          "oklch(75% 0.0063 255.48)",
+          "oklch(87% 0.0033 255.48)",
+          "oklch(95% 0.0013 255.48)"
+        ]
+      },
+      "badge-neutral-ink": {
+        "role": "neutral",
+        "displayName": "Badge Neutral Ink",
+        "tonalRamp": [
+          "oklch(15% 0.0091 257.08)",
+          "oklch(27% 0.0200 257.08)",
+          "oklch(39% 0.0308 257.08)",
+          "oklch(51% 0.0318 257.08)",
+          "oklch(63% 0.0318 257.08)",
+          "oklch(75% 0.0318 257.08)",
+          "oklch(87% 0.0165 257.08)",
+          "oklch(95% 0.0064 257.08)"
+        ]
+      },
+      "badge-success": {
+        "role": "secondary",
+        "displayName": "Badge Success",
+        "tonalRamp": [
+          "oklch(15% 0.0050 153.56)",
+          "oklch(27% 0.0110 153.56)",
+          "oklch(39% 0.0169 153.56)",
+          "oklch(51% 0.0174 153.56)",
+          "oklch(63% 0.0174 153.56)",
+          "oklch(75% 0.0174 153.56)",
+          "oklch(87% 0.0091 153.56)",
+          "oklch(95% 0.0035 153.56)"
+        ]
+      },
+      "badge-success-ink": {
+        "role": "secondary",
+        "displayName": "Badge Success Ink",
+        "tonalRamp": [
+          "oklch(15% 0.0245 153.95)",
+          "oklch(27% 0.0539 153.95)",
+          "oklch(39% 0.0833 153.95)",
+          "oklch(51% 0.0857 153.95)",
+          "oklch(63% 0.0857 153.95)",
+          "oklch(75% 0.0857 153.95)",
+          "oklch(87% 0.0446 153.95)",
+          "oklch(95% 0.0171 153.95)"
+        ]
+      },
+      "badge-warning": {
+        "role": "secondary",
+        "displayName": "Badge Warning",
+        "tonalRamp": [
+          "oklch(15% 0.0114 83.13)",
+          "oklch(27% 0.0252 83.13)",
+          "oklch(39% 0.0389 83.13)",
+          "oklch(51% 0.0401 83.13)",
+          "oklch(63% 0.0401 83.13)",
+          "oklch(75% 0.0401 83.13)",
+          "oklch(87% 0.0208 83.13)",
+          "oklch(95% 0.0080 83.13)"
+        ]
+      },
+      "badge-warning-ink": {
+        "role": "secondary",
+        "displayName": "Badge Warning Ink",
+        "tonalRamp": [
+          "oklch(15% 0.0248 76.37)",
+          "oklch(27% 0.0546 76.37)",
+          "oklch(39% 0.0843 76.37)",
+          "oklch(51% 0.0868 76.37)",
+          "oklch(63% 0.0868 76.37)",
+          "oklch(75% 0.0868 76.37)",
+          "oklch(87% 0.0451 76.37)",
+          "oklch(95% 0.0174 76.37)"
+        ]
+      },
+      "badge-danger": {
+        "role": "secondary",
+        "displayName": "Badge Danger",
+        "tonalRamp": [
+          "oklch(15% 0.0057 25.17)",
+          "oklch(27% 0.0125 25.17)",
+          "oklch(39% 0.0193 25.17)",
+          "oklch(51% 0.0199 25.17)",
+          "oklch(63% 0.0199 25.17)",
+          "oklch(75% 0.0199 25.17)",
+          "oklch(87% 0.0103 25.17)",
+          "oklch(95% 0.0040 25.17)"
+        ]
+      },
+      "badge-danger-ink": {
+        "role": "secondary",
+        "displayName": "Badge Danger Ink",
+        "tonalRamp": [
+          "oklch(15% 0.0387 26.86)",
+          "oklch(27% 0.0852 26.86)",
+          "oklch(39% 0.1317 26.86)",
+          "oklch(51% 0.1356 26.86)",
+          "oklch(63% 0.1356 26.86)",
+          "oklch(75% 0.1356 26.86)",
+          "oklch(87% 0.0705 26.86)",
+          "oklch(95% 0.0271 26.86)"
+        ]
+      },
+      "notice": {
+        "role": "secondary",
+        "displayName": "Notice",
+        "tonalRamp": [
+          "oklch(15% 0.0041 264.50)",
+          "oklch(27% 0.0091 264.50)",
+          "oklch(39% 0.0140 264.50)",
+          "oklch(51% 0.0144 264.50)",
+          "oklch(63% 0.0144 264.50)",
+          "oklch(75% 0.0144 264.50)",
+          "oklch(87% 0.0075 264.50)",
+          "oklch(95% 0.0029 264.50)"
+        ]
+      },
+      "notice-line": {
+        "role": "secondary",
+        "displayName": "Notice Line",
+        "tonalRamp": [
+          "oklch(15% 0.0132 263.70)",
+          "oklch(27% 0.0291 263.70)",
+          "oklch(39% 0.0449 263.70)",
+          "oklch(51% 0.0462 263.70)",
+          "oklch(63% 0.0462 263.70)",
+          "oklch(75% 0.0462 263.70)",
+          "oklch(87% 0.0240 263.70)",
+          "oklch(95% 0.0092 263.70)"
+        ]
+      },
+      "notice-ink": {
+        "role": "secondary",
+        "displayName": "Notice Ink",
+        "tonalRamp": [
+          "oklch(15% 0.0245 257.21)",
+          "oklch(27% 0.0540 257.21)",
+          "oklch(39% 0.0834 257.21)",
+          "oklch(51% 0.0859 257.21)",
+          "oklch(63% 0.0859 257.21)",
+          "oklch(75% 0.0859 257.21)",
+          "oklch(87% 0.0447 257.21)",
+          "oklch(95% 0.0172 257.21)"
+        ]
+      },
+      "warning": {
+        "role": "secondary",
+        "displayName": "Warning",
+        "tonalRamp": [
+          "oklch(15% 0.0068 85.79)",
+          "oklch(27% 0.0150 85.79)",
+          "oklch(39% 0.0232 85.79)",
+          "oklch(51% 0.0239 85.79)",
+          "oklch(63% 0.0239 85.79)",
+          "oklch(75% 0.0239 85.79)",
+          "oklch(87% 0.0124 85.79)",
+          "oklch(95% 0.0048 85.79)"
+        ]
+      },
+      "warning-line": {
+        "role": "secondary",
+        "displayName": "Warning Line",
+        "tonalRamp": [
+          "oklch(15% 0.0187 87.65)",
+          "oklch(27% 0.0411 87.65)",
+          "oklch(39% 0.0636 87.65)",
+          "oklch(51% 0.0654 87.65)",
+          "oklch(63% 0.0654 87.65)",
+          "oklch(75% 0.0654 87.65)",
+          "oklch(87% 0.0340 87.65)",
+          "oklch(95% 0.0131 87.65)"
+        ]
+      },
+      "warning-ink": {
+        "role": "secondary",
+        "displayName": "Warning Ink",
+        "tonalRamp": [
+          "oklch(15% 0.0219 77.03)",
+          "oklch(27% 0.0481 77.03)",
+          "oklch(39% 0.0743 77.03)",
+          "oklch(51% 0.0765 77.03)",
+          "oklch(63% 0.0765 77.03)",
+          "oklch(75% 0.0765 77.03)",
+          "oklch(87% 0.0398 77.03)",
+          "oklch(95% 0.0153 77.03)"
+        ]
+      },
+      "danger-note": {
+        "role": "secondary",
+        "displayName": "Danger Note",
+        "tonalRamp": [
+          "oklch(15% 0.0044 27.28)",
+          "oklch(27% 0.0097 27.28)",
+          "oklch(39% 0.0150 27.28)",
+          "oklch(51% 0.0154 27.28)",
+          "oklch(63% 0.0154 27.28)",
+          "oklch(75% 0.0154 27.28)",
+          "oklch(87% 0.0080 27.28)",
+          "oklch(95% 0.0031 27.28)"
+        ]
+      },
+      "danger-note-line": {
+        "role": "secondary",
+        "displayName": "Danger Note Line",
+        "tonalRamp": [
+          "oklch(15% 0.0153 24.08)",
+          "oklch(27% 0.0338 24.08)",
+          "oklch(39% 0.0522 24.08)",
+          "oklch(51% 0.0537 24.08)",
+          "oklch(63% 0.0537 24.08)",
+          "oklch(75% 0.0537 24.08)",
+          "oklch(87% 0.0279 24.08)",
+          "oklch(95% 0.0107 24.08)"
+        ]
+      },
+      "danger-note-ink": {
+        "role": "secondary",
+        "displayName": "Danger Note Ink",
+        "tonalRamp": [
+          "oklch(15% 0.0357 27.01)",
+          "oklch(27% 0.0785 27.01)",
+          "oklch(39% 0.1214 27.01)",
+          "oklch(51% 0.1249 27.01)",
+          "oklch(63% 0.1249 27.01)",
+          "oklch(75% 0.1249 27.01)",
+          "oklch(87% 0.0650 27.01)",
+          "oklch(95% 0.0250 27.01)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Page titles."
+      },
+      "headline-small": {
+        "displayName": "Headline Small",
+        "purpose": "Small-screen and sign-in titles."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Section and panel headings."
+      },
+      "subtitle": {
+        "displayName": "Subtitle",
+        "purpose": "Smaller headings."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Explanatory prose."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Visible form labels."
+      },
+      "button": {
+        "displayName": "Button",
+        "purpose": "Action labels."
+      },
+      "help": {
+        "displayName": "Help",
+        "purpose": "Supporting explanations and detail rows."
+      },
+      "metadata": {
+        "displayName": "Metadata",
+        "purpose": "Compact status and secondary metadata."
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "Exact clone URLs, fingerprints and identifiers."
+      },
+      "table": {
+        "displayName": "Table",
+        "purpose": "Repository and management table rows with tabular numerals."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "control-feedback",
+        "value": "background-color 120ms ease-out, color 120ms ease-out",
+        "purpose": "Links and buttons only when prefers-reduced-motion is no-preference."
+      },
+      {
+        "name": "selection-feedback",
+        "value": "background-color 150ms ease-out",
+        "purpose": "Selected rows only when prefers-reduced-motion is no-preference."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact-desktop",
+        "value": "1120px"
+      },
+      {
+        "name": "mobile",
+        "value": "820px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Conventional primary management action.",
+      "html": "<button class=\"ds-button-primary\" type=\"button\">Save repository</button>",
+      "css": ".ds-button-primary{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:9px 14px;border:1px solid var(--line,#dce2e9);border-radius:6px;background:var(--ground,#fff);color:var(--ink,#1f2937);text-decoration:none;cursor:pointer;font-weight:550;line-height:1.4;font-family:-apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;font-size:15px;background:var(--blue,#245bd6);color:#fff;border-color:var(--blue,#245bd6);}.ds-button-primary:hover{background:#194bb9;text-decoration:none}.ds-button-primary:focus-visible{outline:3px solid #4478e5;outline-offset:3px;}.ds-button-primary:disabled{opacity:.55;cursor:wait}@media(prefers-reduced-motion:no-preference){.ds-button-primary{transition:background-color 120ms ease-out,color 120ms ease-out}}"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Conventional secondary management action.",
+      "html": "<button class=\"ds-button-secondary\" type=\"button\">Import repository</button>",
+      "css": ".ds-button-secondary{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:9px 14px;border:1px solid var(--line,#dce2e9);border-radius:6px;background:var(--ground,#fff);color:var(--ink,#1f2937);text-decoration:none;cursor:pointer;font-weight:550;line-height:1.4;font-family:-apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;font-size:15px;}.ds-button-secondary:hover{background:#eff3f7;text-decoration:none}.ds-button-secondary:focus-visible{outline:3px solid #4478e5;outline-offset:3px;}.ds-button-secondary:disabled{opacity:.55;cursor:wait}@media(prefers-reduced-motion:no-preference){.ds-button-secondary{transition:background-color 120ms ease-out,color 120ms ease-out}}"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Conventional danger management action.",
+      "html": "<button class=\"ds-button-danger\" type=\"button\">Delete repository</button>",
+      "css": ".ds-button-danger{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:9px 14px;border:1px solid var(--line,#dce2e9);border-radius:6px;background:var(--ground,#fff);color:var(--ink,#1f2937);text-decoration:none;cursor:pointer;font-weight:550;line-height:1.4;font-family:-apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;font-size:15px;color:var(--danger,#b52a26);border-color:#d9aaa8;}.ds-button-danger:hover{background:#fff0ef;text-decoration:none}.ds-button-danger:focus-visible{outline:3px solid #4478e5;outline-offset:3px;}.ds-button-danger:disabled{opacity:.55;cursor:wait}@media(prefers-reduced-motion:no-preference){.ds-button-danger{transition:background-color 120ms ease-out,color 120ms ease-out}}"
+    },
+    {
+      "name": "Labeled Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Visible label above a conventional editable field.",
+      "html": "<label class=\"ds-field\">Display name<input value=\"Studio website\" required></label>",
+      "css": ".ds-field{display:grid;gap:7px;font-weight:550;font-size:14px;font-family:-apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;color:var(--ink,#1f2937)}.ds-field input{font:inherit;color:var(--ink,#1f2937);border:1px solid #b8c3d1;border-radius:5px;background:var(--ground,#fff);padding:10px 12px;max-width:100%;caret-color:var(--blue,#245bd6)}.ds-field input:focus-visible{outline:3px solid #4478e5;outline-offset:3px;}"
+    },
+    {
+      "name": "Navigation",
+      "kind": "nav",
+      "refersTo": "navigation",
+      "description": "Pale rail navigation with an explicit current destination.",
+      "html": "<nav class=\"ds-nav\" aria-label=\"Main navigation\"><a href=\"#repositories\" aria-current=\"page\">Repositories</a><a href=\"#keys\">SSH keys</a><a href=\"#operations\">Operations</a></nav>",
+      "css": ".ds-nav{display:grid;gap:5px;padding:16px;background:var(--rail,#f6f8fa);font-family:-apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif}.ds-nav a{padding:11px 13px;color:var(--ink,#1f2937);border-radius:5px;text-decoration:none;font-size:14px;line-height:1.5}.ds-nav a:hover{background:#e9edf2}.ds-nav a[aria-current=page]{background:#e5ecf7;color:#173c84;font-weight:650}.ds-nav a:focus-visible{outline:3px solid #4478e5;outline-offset:3px;}@media(prefers-reduced-motion:no-preference){.ds-nav a{transition:background-color 120ms ease-out,color 120ms ease-out}}"
+    },
+    {
+      "name": "Status Badges",
+      "kind": "chip",
+      "refersTo": "badge",
+      "description": "Read-only text labels for neutral, successful, pending and failed states.",
+      "html": "<span class=\"ds-badge\">provisioning</span> <span class=\"ds-badge ds-success\">active</span> <span class=\"ds-badge ds-warning\">archived</span> <span class=\"ds-badge ds-error\">failed</span>",
+      "css": ".ds-badge{display:inline-block;padding:3px 8px;border-radius:4px;background:#edf0f4;color:#4b5768;font-size:12px;line-height:1.5;font-family:-apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;white-space:nowrap}.ds-success{background:#e6f2e9;color:#25603c}.ds-warning{background:#fff0d4;color:#78551a}.ds-error{background:#fae8e6;color:#922e29}"
+    },
+    {
+      "name": "Detail Panel",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "Flat bordered surface for repository or installation metadata.",
+      "html": "<section class=\"ds-panel\"><h2>Studio website</h2><dl><dt>Default branch</dt><dd>main</dd><dt>Storage used</dt><dd>40.0 KiB</dd></dl></section>",
+      "css": ".ds-panel{border:1px solid var(--line,#dce2e9);padding:22px;border-radius:var(--radius,8px);min-width:0;color:var(--ink,#1f2937);font-family:-apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;line-height:1.5}.ds-panel h2{font-size:18px;line-height:1.3;margin:0 0 18px;overflow-wrap:anywhere}.ds-panel dl{display:grid;grid-template-columns:1fr auto;gap:13px;font-size:13px;margin:22px 0}.ds-panel dt{color:var(--muted,#556274)}.ds-panel dd{margin:0;text-align:right;overflow-wrap:anywhere;max-width:180px}"
+    },
+    {
+      "name": "Repository Table",
+      "kind": "custom",
+      "refersTo": "repository-table",
+      "description": "Compact metadata rows with a visible selected repository.",
+      "html": "<div class=\"ds-table-scroll\"><table class=\"ds-table\"><thead><tr><th>Repository</th><th>State</th><th>Storage</th></tr></thead><tbody><tr class=\"ds-selected\"><td><a href=\"#repository\">Studio website</a><small>studio-website.git</small></td><td>active</td><td>40.0 KiB</td></tr></tbody></table></div>",
+      "css": ".ds-table-scroll{overflow:auto;border-bottom:1px solid var(--line,#dce2e9)}.ds-table{width:100%;border-collapse:collapse;text-align:left;font-size:14px;font-family:-apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;line-height:1.5;color:var(--ink,#1f2937);font-variant-numeric:tabular-nums}.ds-table th{font-size:12px;color:var(--muted,#556274);font-weight:550;padding:12px 13px;border-bottom:1px solid var(--line,#dce2e9);white-space:nowrap}.ds-table td{padding:17px 13px;vertical-align:middle}.ds-table small{display:block;color:var(--muted,#556274);font-size:12px;margin-top:4px}.ds-table a{color:var(--ink,#1f2937);font-weight:650;text-decoration:none}.ds-table a:hover{color:var(--blue,#245bd6);text-decoration:underline}.ds-table a:focus-visible{outline:3px solid #4478e5;outline-offset:3px;}.ds-selected{background:var(--selected,#edf3ff)}@media(max-width:1120px){.ds-table td{padding:15px 10px}}@media(prefers-reduced-motion:no-preference){.ds-selected{transition:background-color 150ms ease-out}}"
+    },
+    {
+      "name": "Clone URL",
+      "kind": "custom",
+      "refersTo": "clone-url",
+      "description": "Wrapping monospace value suitable for selecting and copying.",
+      "html": "<code class=\"ds-clone\">ssh://git@git.example.com/studio-website.git</code>",
+      "css": ".ds-clone{display:block;font-family:ui-monospace,monospace;font-size:12px;line-height:1.5;word-break:break-all;color:var(--ink,#1f2937);background:var(--rail,#f6f8fa);border:1px solid var(--line,#dce2e9);padding:12px;border-radius:5px;margin:8px 0 12px}"
+    },
+    {
+      "name": "Consequence Notice",
+      "kind": "custom",
+      "refersTo": "notice-danger",
+      "description": "Readable warning before an irreversible action.",
+      "html": "<p class=\"ds-notice\">This permanently removes the retained repository data and related artifacts. It cannot be restored.</p>",
+      "css": ".ds-notice{background:#fff1ef;border:1px solid #e7b9b5;padding:16px 18px;border-radius:6px;margin:18px 0;color:#8e332d;max-width:75ch;font-family:-apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;font-size:15px;line-height:1.5}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Familiar standard",
+    "overview": "Familiar standard is the owner-selected direction: a pale navigation rail, a white workspace, readable tables and conventional forms. GitHub and Gitea set the quality reference; their broader feature scope does not define this interface.\n\nThe system uses neutral system fonts, compact metadata and blue actions to make access, repository state and the next management step easy to inspect. Borders and restrained state fills establish hierarchy. Imagery, decorative metaphors and entry animations have no role in the approved direction.",
+    "keyCharacteristics": [
+      "Neutral rail and white workspace.",
+      "Readable tables with adjacent repository details.",
+      "Blue actions and explicit, text-labeled status.",
+      "Conventional forms and deliberate confirmation pages."
+    ],
+    "rules": [
+      {
+        "name": "The Action and Selection Rule",
+        "body": "Use blue for links, primary actions and selection; preserve distinct green, amber and red status treatments with visible text labels.",
+        "section": "colors"
+      },
+      {
+        "name": "The Familiar Type Rule",
+        "body": "Use the approved system sans stack for headings, body and controls; use monospace for clone URLs, fingerprints and identifiers.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat Surface Rule",
+        "body": "Separate surfaces with borders, spacing and pale fills. Do not add shadows to the established system.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do retain visible labels, keyboard focus and text-labeled status.",
+      "Do keep repository metadata compact and wrap long clone URLs and identifiers.",
+      "Do use the navigation disclosure and stacked summary on small screens.",
+      "Do present consequential actions on explicit confirmation pages with a clear cancel action."
+    ],
+    "donts": [
+      "Don't add decorative imagery, visual metaphors or entry animation.",
+      "Don't introduce a new display face or remote font dependency into the approved system-font direction.",
+      "Don't use color alone to communicate operation or repository state.",
+      "Don't present accepted or pending work as completed."
+    ]
+  }
+}

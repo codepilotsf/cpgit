@@ -1,0 +1,230 @@
+{
+  "title": "Choose the repository management screen",
+  "question": "Compare the layouts and choose a direction. All previews use illustrative data.",
+  "options": [
+    {
+      "id": "wayfinding",
+      "kind": "assigned",
+      "label": "Wayfinding",
+      "thesis": "A calm repository list with clear access and lifecycle information.",
+      "palette": [
+        "#173c33",
+        "#f5f2e9",
+        "#a66b17",
+        "#203b33"
+      ],
+      "materials": [
+        "Pine navigation",
+        "Ivory work surface",
+        "Compact sans-serif labels"
+      ],
+      "viewport": "Navigation at left, a repository table in the center, and selected repository details at right.",
+      "risk": "The warm palette may feel less familiar than a typical developer tool.",
+      "kicker": "THE ROLL",
+      "html": ".impeccable/mocks/decision/wayfinding.html",
+      "comp": ".impeccable/mocks/decision/wayfinding.png",
+      "raised": [
+        {
+          "from": "Data field",
+          "raise": "Precise alignment of numeric columns."
+        },
+        {
+          "from": "Lifecycle folio",
+          "raise": "Stable placement across lifecycle states."
+        },
+        {
+          "from": "Atlas",
+          "raise": "Use colour consistently alongside readable labels."
+        },
+        {
+          "from": "Focused repository",
+          "raise": "Give the selected repository an unambiguous focal area."
+        },
+        {
+          "from": "Dark catalogue",
+          "raise": "Restrain secondary chrome so repository names lead."
+        }
+      ]
+    },
+    {
+      "id": "technical-index",
+      "kind": "pick",
+      "label": "Technical index",
+      "thesis": "A compact management interface that puts repository facts first.",
+      "palette": [
+        "#203d66",
+        "#ffffff",
+        "#eef3f9",
+        "#285ab5"
+      ],
+      "materials": [
+        "Blue navigation",
+        "White tables",
+        "Tabular metadata"
+      ],
+      "viewport": "The same repository list and inspector, with tighter spacing and a cooler palette.",
+      "risk": "Familiar and effective, but close to the standard developer-tool interface.",
+      "kicker": "IMPECCABLE\u2019S PICK",
+      "html": ".impeccable/mocks/decision/technical-index.html",
+      "comp": ".impeccable/mocks/decision/technical-index.png"
+    },
+    {
+      "id": "timetable",
+      "kind": "challenger",
+      "label": "Timetable",
+      "thesis": "A dense repository table with pending operations kept in view.",
+      "palette": [
+        "#202b38",
+        "#fffdf5",
+        "#e8ba48",
+        "#dfe8ef"
+      ],
+      "materials": [
+        "Ink navigation",
+        "Ivory workspace",
+        "Aligned status columns"
+      ],
+      "viewport": "Repository rows lead; an amber operation band stays next to the selected repository.",
+      "risk": "Higher density asks more of occasional users.",
+      "catalogId": "vernacular-ephemera-boarding-pass-and-gate-board",
+      "verdict": "competitive",
+      "case": "Comparable product clarity through aligned state and operation columns; weaker identification with the travel reference.",
+      "hero": "https://impeccable.style/worlds/cards/vernacular-ephemera-boarding-pass-and-gate-board-hero.webp",
+      "board": "https://impeccable.style/worlds/cards/vernacular-ephemera-boarding-pass-and-gate-board.webp",
+      "html": ".impeccable/mocks/decision/timetable.html",
+      "comp": ".impeccable/mocks/decision/timetable.png"
+    },
+    {
+      "id": "datamatics",
+      "kind": "challenger",
+      "label": "Data field",
+      "thesis": "A translated reference for repository management.",
+      "palette": [
+        "#000000",
+        "#ffffff"
+      ],
+      "materials": [
+        "High-contrast typography"
+      ],
+      "viewport": "A dense index with an operation timeline.",
+      "risk": "Its extreme contrast and density make routine forms harder to scan.",
+      "catalogId": "ikeda-datamatics",
+      "verdict": "declined",
+      "case": "A weaker fit for ordinary repository management on both clarity and audience identification.",
+      "kept": "Precise alignment of numeric columns."
+    },
+    {
+      "id": "folio",
+      "kind": "challenger",
+      "label": "Lifecycle folio",
+      "thesis": "A translated reference for repository management.",
+      "palette": [
+        "#f4eddb",
+        "#465c3b",
+        "#82432e"
+      ],
+      "materials": [
+        "Cream ground",
+        "Graphite labels"
+      ],
+      "viewport": "A selected repository shows lifecycle and access in aligned sections.",
+      "risk": "Lifecycle staging can overemphasize archive operations.",
+      "catalogId": "editorial-sequence-montage-botanical-folio-season",
+      "verdict": "declined",
+      "case": "The seasonal reference fits neither frequent repository work nor general management clarity.",
+      "kept": "Stable placement across lifecycle states."
+    },
+    {
+      "id": "orienteering",
+      "kind": "challenger",
+      "label": "Atlas",
+      "thesis": "A translated reference for repository management.",
+      "palette": [
+        "#fbfaf2",
+        "#6c417a",
+        "#acbb82"
+      ],
+      "materials": [
+        "Muted categorical colour"
+      ],
+      "viewport": "Repository status labels share one fixed legend.",
+      "risk": "The mapping reference adds an unnecessary vocabulary.",
+      "catalogId": "notation-diagram-systems-orienteering-map",
+      "verdict": "declined",
+      "case": "Even with standard controls, its multi-colour legend weakens identification and state clarity.",
+      "kept": "Use colour consistently alongside readable labels."
+    },
+    {
+      "id": "feed",
+      "kind": "challenger",
+      "label": "Focused repository",
+      "thesis": "A translated reference for repository management.",
+      "palette": [
+        "#191919",
+        "#ffffff"
+      ],
+      "materials": [
+        "Dark ground",
+        "Large focused entry"
+      ],
+      "viewport": "One repository fills the work area.",
+      "risk": "Low information density slows cross-repository work.",
+      "catalogId": "pop-culture-shelf-vertical-video-feed-surface",
+      "verdict": "declined",
+      "case": "A single-item treatment obscures inventory and access comparisons.",
+      "kept": "Give the selected repository an unambiguous focal area."
+    },
+    {
+      "id": "catalogue",
+      "kind": "challenger",
+      "label": "Dark catalogue",
+      "thesis": "A translated reference for repository management.",
+      "palette": [
+        "#101112",
+        "#f5f5ed"
+      ],
+      "materials": [
+        "Matte dark surface",
+        "Fine rules"
+      ],
+      "viewport": "A dark repository index with a selected detail panel.",
+      "risk": "Coded labels are unsuitable for permissions and lifecycle.",
+      "catalogId": "brand-identity-canon-saville-catalog-sleeve",
+      "verdict": "declined",
+      "case": "Its sparse hierarchy and encoded identity lose both audience identification and product clarity.",
+      "kept": "Restrain secondary chrome so repository names lead."
+    }
+  ],
+  "reroll": {
+    "registers": [
+      "safer",
+      "bolder"
+    ]
+  },
+  "buildPath": {
+    "value": "code",
+    "toggle": true
+  },
+  "canon": true,
+  "canonCard": {
+    "id": "canon",
+    "kind": "canon",
+    "label": "The familiar standard",
+    "thesis": "A conventional developer dashboard, executed with care.",
+    "palette": [
+      "#ffffff",
+      "#182130",
+      "#2563eb"
+    ],
+    "materials": [
+      "Neutral sidebar",
+      "White workspace",
+      "Standard table"
+    ],
+    "viewport": "A neutral sidebar, repository list and details panel.",
+    "risk": "Intentionally similar to other developer administration tools.",
+    "html": ".impeccable/mocks/decision/canon.html",
+    "comp": ".impeccable/mocks/decision/canon.png"
+  },
+  "steer": true
+}

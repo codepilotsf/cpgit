@@ -1,0 +1,10 @@
+# Copy to /etc/gitsvc/mail.toml with gitctl ownership and mode 0600.
+# The public web process and Git/lookup accounts must not read this file.
+server = "smtp.example.com"
+port = 587
+from = "cpgit@example.com"
+tls = "starttls"
+username = "replace-me"
+password = "replace-me"
+# tls="implicit" supports verified TLS on port 465. Remote plaintext and
+# opportunistic STARTTLS are not accepted. No email provider is selected here.

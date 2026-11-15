@@ -409,6 +409,20 @@ pub fn purge_repository_storage(cfg: &Config, repo_id: &str) -> Result<()> {
 }
 
 pub fn capacity(cfg: &Config, reserved: u64, requested: u64) -> Result<Value> {
+    let report = capacity_report(cfg, reserved)?;
+    ensure!(
+        report["free_bytes"].as_u64().unwrap_or(0)
+            >= report["floor_bytes"]
+                .as_u64()
+                .unwrap_or(u64::MAX)
+                .saturating_add(reserved)
+                .saturating_add(requested)
+            && report["free_inodes"].as_u64().unwrap_or(0) >= cfg.minimum_free_inodes.max(1),
+        "storage safety threshold"
+    );
+    Ok(report)
+}
+pub fn capacity_report(cfg: &Config, reserved: u64) -> Result<Value> {
     let free = fs2::available_space(&cfg.data_root)?;
     let total = fs2::total_space(&cfg.data_root)?;
     let floor = cfg
@@ -424,13 +438,8 @@ pub fn capacity(cfg: &Config, reserved: u64, requested: u64) -> Result<Value> {
         "filesystem statistics unavailable"
     );
     let stat = unsafe { stat.assume_init() };
-    ensure!(
-        free >= floor.saturating_add(reserved).saturating_add(requested)
-            && stat.f_favail >= cfg.minimum_free_inodes.max(1),
-        "storage safety threshold"
-    );
     Ok(
-        json!({"free_bytes":free,"total_bytes":total,"floor_bytes":floor,"free_inodes":stat.f_favail,"reserved_bytes":reserved,"hard_boundary_confirmed":cfg.storage_boundary_confirmed,"development":cfg.development}),
+        json!({"free_bytes":free,"total_bytes":total,"floor_bytes":floor,"free_inodes":stat.f_favail,"reserved_bytes":reserved,"hard_boundary_confirmed":cfg.storage_boundary_confirmed,"development":cfg.development,"safe":free>=floor.saturating_add(reserved) && stat.f_favail>=cfg.minimum_free_inodes.max(1)}),
     )
 }
 pub fn verify_identity(cfg: &Config, repo: &Repository) -> Result<PathBuf> {

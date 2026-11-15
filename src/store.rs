@@ -42,7 +42,7 @@ pub fn open(cfg: &Config) -> Result<Connection> {
     let version: i64 = db.query_row("SELECT max(version) FROM schema_migrations", [], |r| {
         r.get(0)
     })?;
-    ensure!((1..=4).contains(&version), "unsupported schema version");
+    ensure!((1..=5).contains(&version), "unsupported schema version");
     if version == 1 {
         let tx = db.transaction()?;
         tx.execute_batch(
@@ -125,6 +125,21 @@ pub fn open(cfg: &Config) -> Result<Connection> {
                 r.get(0)
             })?;
         ensure!(broken == 0, "schema migration broke foreign keys");
+    }
+    if version <= 4 {
+        let tx = db.transaction()?;
+        tx.execute_batch(include_str!("web_schema.sql"))?;
+        audit(
+            &tx,
+            "service",
+            "service.schema_migration",
+            "service",
+            "completed",
+            &id(),
+            json!({"schema_version":5}),
+        )?;
+        tx.execute("INSERT INTO schema_migrations VALUES(5,?)", [now()])?;
+        tx.commit()?;
     }
     Ok(db)
 }
@@ -224,6 +239,10 @@ pub fn purge_fence(db: &Connection, repo: &str) -> Result<bool> {
     )?)
 }
 pub fn bootstrap(cfg: &Config) -> Result<Value> {
+    bootstrap_with_email(cfg, None)
+}
+pub fn bootstrap_with_email(cfg: &Config, email: Option<&str>) -> Result<Value> {
+    let email = email.map(crate::web_auth::normalize_email).transpose()?;
     cfg.prepare()?;
     let _lock = cfg.ownership_lock()?;
     let mut db = open(cfg)?;
@@ -237,6 +256,12 @@ pub fn bootstrap(cfg: &Config) -> Result<Value> {
     let token = crate::secret()?;
     let token_id = id();
     tx.execute("INSERT INTO users(id,display_name,enabled,service_admin,created_at) VALUES(?,'Local operator',1,1,?)",params![user,now()])?;
+    if let Some(email) = email {
+        tx.execute(
+            "INSERT INTO web_accounts(user_id,email) VALUES(?,?)",
+            params![user, email],
+        )?;
+    }
     tx.execute("INSERT INTO api_tokens(id,digest,user_id,scopes,repositories,created_at) VALUES(?,?,?,'[\"admin\"]','[]',?)",params![token_id,digest(token.as_bytes()),user,now()])?;
     audit(
         &tx,

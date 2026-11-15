@@ -7,6 +7,8 @@ pub mod jobs;
 pub mod policy;
 pub mod ssh;
 pub mod store;
+pub mod web;
+pub mod web_auth;
 
 use anyhow::{Result, ensure};
 use std::io::Read;
