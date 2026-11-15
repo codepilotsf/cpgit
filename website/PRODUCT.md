@@ -14,6 +14,8 @@ benchmark figures. The full approval and direction contract are under the parent
 project's .impeccable directory.
 
 The current source repository redirects anonymous visitors to GitLab sign-in.
-Local preview downloads are prepared from the checked native package. A public
-source/release location and production domain are pending owner direction.
-This work does not authorize deployment, public releases or visibility changes.
+The owner authorized deployment to cpgit.codepilot.com and publication of the
+clearly labeled Linux x86-64 installer preview. Its package includes MIT and
+third-party dependency notices. Source visibility remains unchanged; publishing
+additional releases and deploying the installed Git service require separate
+authorization.

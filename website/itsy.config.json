@@ -9,5 +9,22 @@
   "admin": {
     "emails": [],
     "session_idle_days": 30
+  },
+  "seo": {
+    "url": "https://cpgit.codepilot.com"
+  },
+  "deploy": {
+    "branches": {
+      "t3/server-gui-direction": {
+        "target": "root@fleacms.com",
+        "domain": "cpgit.codepilot.com",
+        "name": "cpgit-website-t3-server-gui-direction",
+        "https": true,
+        "email": "sean@codepilot.com",
+        "agree_tos": true,
+        "www_redirect": false,
+        "domain_redirects": {}
+      }
+    }
   }
 }

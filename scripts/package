@@ -13,5 +13,6 @@ cp scripts/install.py "$package_dir/install.py"
 cp -R config packaging docs "$package_dir/"
 cp README.md "$package_dir/README.md"
 cp LICENSE "$package_dir/LICENSE"
+mise exec -- python3 scripts/dependency-notices.py "$package_dir/THIRD-PARTY-NOTICES.txt"
 tar -czf ".local/packages/${package_name}.tar.gz" -C "$package_dir" .
 printf 'Local package: .local/packages/%s.tar.gz\n' "$package_name"

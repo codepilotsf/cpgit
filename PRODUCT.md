@@ -70,7 +70,9 @@ changes to the activated service, production identities, DNS, data or remotes.
 The confirmed public product name is **cpgit**. A public product website should
 promote the standalone tool and make installation instructions easy to follow.
 The owner selected free and open-source distribution under the **MIT License**.
-Public source/download locations remain undecided. The public website should
+The owner subsequently authorized the website at cpgit.codepilot.com and its
+labeled Linux x86-64 preview download. Public source access remains pending.
+The public website should
 emphasize simplicity and speed, with the Rust implementation stated clearly;
 unmeasured performance comparisons or timing claims must not be invented.
 

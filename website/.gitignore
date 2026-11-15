@@ -13,5 +13,8 @@
 !.env.example
 /itsy/runtime/
 
-# Prepared locally from the checked Rust package; never a release publication.
-/site/downloads/
+# Only this owner-approved public preview is part of the deployed snapshot.
+# Future release files need their own publication approval.
+/site/downloads/*
+!/site/downloads/cpgit-0.1.0-linux-x86_64.tar.gz
+!/site/downloads/cpgit-0.1.0-linux-x86_64.tar.gz.sha256

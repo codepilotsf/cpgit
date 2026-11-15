@@ -7,20 +7,15 @@ proportions and messaging about simplicity and Rust.
 
 ## Local preview
 
-From the cpgit repository root, prepare the download assets:
+The owner-approved Linux x86-64 preview package and checksum are committed under
+`site/downloads/`, so a checkout includes the exact published bytes. Do not
+rebuild or replace that version in place. A new preview/release needs a new
+versioned filename, checksum and separate publication authorization.
 
-```sh
-bash scripts/package
-mkdir -p website/site/downloads
-cp .local/packages/cpgit-0.1.0-linux-x86_64.tar.gz website/site/downloads/
-cd website/site/downloads
-sha256sum cpgit-0.1.0-linux-x86_64.tar.gz > cpgit-0.1.0-linux-x86_64.tar.gz.sha256
-```
-
-These filenames describe the current Linux x86-64 preview package. Build on a
-compatible Linux host; they are not cross-compilation or release commands.
-The generated binaries and checksums are ignored by Git. Recreate them before
-previewing the download page or preparing a separately authorized deployment.
+Build local packages separately from the repository root with
+`bash scripts/package`. That command collects the locked native build's
+third-party license/notice files and includes `THIRD-PARTY-NOTICES.txt` alongside
+the cpgit MIT license. Local rebuilds do not overwrite the website's publication.
 
 Then, from `website/`:
 
@@ -48,14 +43,21 @@ no new custom component selectors or a separate styling system.
 Update ordinary text in HTML. Page title/description use leading ItsyKit settings
 comments. Secrets, configuration, agent guidance and runtime files remain private.
 The bundled admin templates are unused; no Blog or Contact app is enabled and
-no administrator email or production deployment destination is configured.
+no administrator email is configured.
 
-## Publication status
+## Publication and deployment
 
-This is a local preview, not a public release or deployed website. The current
-GitLab repository redirects anonymous visitors to sign-in; the source page says
-so. Public repository access, release hosting and the site's production domain
-remain owner decisions. Do not invent public URLs or advertise verified
-fresh-host installation, certificate renewal or real email delivery.
-Deployment and source visibility changes require separate authorization. Do not
-use the activated Git server for disposable installer tests.
+The owner authorized the website and its clearly labeled installer preview at
+https://cpgit.codepilot.com. The current branch has a saved HTTPS destination on
+the existing ItsyKit host; no Git-service or server upgrade is part of this
+website rollout. Use `itsy status` to inspect the configured branch and target.
+`itsy deploy` requires clean committed source and publishes only that snapshot.
+
+The current GitLab repository redirects anonymous visitors to sign-in; the source
+page says so. Source visibility remains a separate owner decision. Preserve the
+preview labels: actual fresh-host installation, real email delivery and public
+HTTPS for an installed cpgit service still need target acceptance. The website's
+own certificate does not establish that acceptance.
+
+Future deployments and releases require authorization. Do not use the activated
+Git server for disposable installer tests.
