@@ -181,7 +181,7 @@ fn prepare(db: &Connection, email: &str) -> Result<Challenge> {
         delivery: Some((email, code)),
     })
 }
-fn verify(db: &mut Connection, secret: &str, code: &str) -> Result<String> {
+fn verify(db: &mut Connection, secret: &str, code: &str, previous: Option<&str>) -> Result<String> {
     ensure!(
         secret.len() == 64 && code.len() == 8 && code.bytes().all(|b| b.is_ascii_digit()),
         "unauthorized"
@@ -220,6 +220,12 @@ fn verify(db: &mut Connection, secret: &str, code: &str) -> Result<String> {
         bail!("unauthorized")
     }
     let session = crate::secret()?;
+    if let Some(previous) = previous {
+        tx.execute(
+            "UPDATE web_sessions SET revoked_at=COALESCE(revoked_at,?) WHERE id_hash=?",
+            params![now(), digest(previous.as_bytes())],
+        )?;
+    }
     tx.execute(
         "UPDATE web_challenges SET attempts=5 WHERE user_id=?",
         [&user],
@@ -327,7 +333,7 @@ pub fn dispatch(shared: &Shared, path: &str, body: &Value, peer_uid: u32) -> Res
     if path == "/login/verify" {
         return Ok(Reply(
             200,
-            json!({"session":verify(&mut core.db,field(body,"challenge")?,field(body,"code")?)?}),
+            json!({"session":verify(&mut core.db,field(body,"challenge")?,field(body,"code")?,body["previous_session"].as_str())?}),
         ));
     }
     let session = field(body, "session")?;
@@ -591,7 +597,7 @@ mod tests {
     }
     fn login(core: &mut Core, email: &str) -> String {
         let (secret, code) = issued(core, email);
-        verify(&mut core.db, &secret, &code).unwrap()
+        verify(&mut core.db, &secret, &code, None).unwrap()
     }
     #[test]
     fn otp_is_single_use_hashed_and_expires() {
@@ -603,15 +609,20 @@ mod tests {
             .unwrap();
         assert_ne!(stored, code);
         assert_ne!(stored, digest(code.as_bytes()));
-        let session = verify(&mut core.db, &secret, &code).unwrap();
+        let session = verify(&mut core.db, &secret, &code, None).unwrap();
         assert!(caller(&core.db, &session).unwrap().admin);
         assert!(store::authenticate(&core.db, &session).unwrap().is_none());
-        assert!(verify(&mut core.db, &secret, &code).is_err());
+        assert!(verify(&mut core.db, &secret, &code, None).is_err());
+        let (next_secret, next_code) = issued(&core, "owner@example.com");
+        let rotated = verify(&mut core.db, &next_secret, &next_code, Some(&session)).unwrap();
+        assert_ne!(session, rotated);
+        assert!(caller(&core.db, &session).is_err());
+        assert!(caller(&core.db, &rotated).is_ok());
         let (secret, code) = issued(&core, "owner@example.com");
         core.db
             .execute("UPDATE web_challenges SET expires_at=?", [now() - 1])
             .unwrap();
-        assert!(verify(&mut core.db, &secret, &code).is_err());
+        assert!(verify(&mut core.db, &secret, &code, None).is_err());
     }
     #[test]
     fn wrong_guesses_commit_and_replacement_does_not_reset_budget() {
@@ -623,9 +634,9 @@ mod tests {
             "00000000"
         };
         for _ in 0..5 {
-            assert!(verify(&mut core.db, &secret, wrong).is_err());
+            assert!(verify(&mut core.db, &secret, wrong, None).is_err());
         }
-        assert!(verify(&mut core.db, &secret, &code).is_err());
+        assert!(verify(&mut core.db, &secret, &code, None).is_err());
         for _ in 0..6 {
             let c = prepare(&core.db, "owner@example.com").unwrap();
             if let Some((_, code)) = c.delivery {
@@ -638,7 +649,7 @@ mod tests {
                     } else {
                         "00000000"
                     };
-                    assert!(verify(&mut core.db, &c.secret, wrong).is_err());
+                    assert!(verify(&mut core.db, &c.secret, wrong, None).is_err());
                 }
             }
         }
@@ -660,12 +671,12 @@ mod tests {
         let (_temp, mut core, _) = fixture();
         let challenge = prepare(&core.db, "owner@example.com").unwrap();
         let code = challenge.delivery.unwrap().1;
-        assert!(verify(&mut core.db, &challenge.secret, &code).is_err());
+        assert!(verify(&mut core.db, &challenge.secret, &code, None).is_err());
         core.db
             .execute("UPDATE web_challenges SET delivered=1", [])
             .unwrap();
         core.db.execute_batch("CREATE TRIGGER fail_web_audit BEFORE INSERT ON audit_events WHEN NEW.action='web.sign_in' BEGIN SELECT RAISE(ABORT,'test'); END;").unwrap();
-        assert!(verify(&mut core.db, &challenge.secret, &code).is_err());
+        assert!(verify(&mut core.db, &challenge.secret, &code, None).is_err());
         assert_eq!(
             core.db
                 .query_row("SELECT count(*) FROM web_sessions", [], |r| r
