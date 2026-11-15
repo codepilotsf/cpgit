@@ -155,6 +155,7 @@ silently recreated account is available.
   in plaintext in the database. No code or session secret appears in URLs, audit,
   templates or service logs.
 - Browser sessions last at most twelve hours and survive a normal daemon restart.
+  Reauthentication rotates the credential and revokes the previous browser session.
   Each request rechecks the enabled user, current user version, emergency deny and
   current repository role. Sign-out revokes that session.
 - Production cookies use `__Host-`, Secure, HttpOnly, SameSite=Lax and Path=/;
@@ -219,3 +220,11 @@ certificate acquisition/renewal and cache persistence, real SMTP delivery and an
 external browser sign-in. Rootless tests and a local advisory audit do not prove
 those host/network boundaries. Existing activation records remain historical
 SSH/Hub evidence, not acceptance of this new web candidate.
+
+## Lightweight essentials
+
+The existing console now includes [combined operational status and read-only
+repository browsing](status-and-browsing.md). Offline [full-instance backup and
+recovery](backup-recovery.md) remains a local operator workflow. The focused
+[security review and account recovery path](essentials-review.md) describes the
+controls, tests and deployment acceptance still needed.

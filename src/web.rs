@@ -179,6 +179,10 @@ impl Browser {
             &json!({"session":self.session,"csrf":web_auth::csrf(&self.session),"method":method,"path":path,"body":body,"version":version,"idempotency_key":idem}),
         )
     }
+    pub fn browse(&self, mut body: Value) -> Result<Value> {
+        body["session"] = json!(self.session);
+        rpc(&self.cfg, "/browse", &body)
+    }
     pub fn admin(&self) -> bool {
         self.info["admin"].as_bool() == Some(true)
     }
@@ -357,11 +361,18 @@ async fn handle(State(app): State<App>, req: Request<Body>) -> Response {
     };
     let result =
         tokio::task::spawn_blocking(move || route(cfg, &method, &path, &query, &head, &body)).await;
-    headers(match result {
+    let mut response = headers(match result {
         Ok(Ok(v)) => v,
         Ok(Err(e)) => failure(e),
         Err(_) => failure(anyhow::anyhow!("request failed")),
-    })
+    });
+    if app.cfg.public_origin.starts_with("https://") {
+        response.headers_mut().insert(
+            "strict-transport-security",
+            HeaderValue::from_static("max-age=31536000"),
+        );
+    }
+    response
 }
 fn route(
     cfg: Arc<WebConfig>,
@@ -442,7 +453,7 @@ fn route(
             let result = match rpc(
                 &cfg,
                 "/login/verify",
-                &json!({"challenge":cookie(head,&cfg.cookie("challenge")).context("forbidden")?,"code":form.get("code").context("invalid_input")?}),
+                &json!({"challenge":cookie(head,&cfg.cookie("challenge")).context("forbidden")?,"code":form.get("code").context("invalid_input")?,"previous_session":cookie(head,&cfg.cookie("session"))}),
             ) {
                 Ok(value) => value,
                 Err(error) if error.to_string().starts_with("service:401:") => {
@@ -728,6 +739,32 @@ mod tests {
         headers.append("cookie", format!("a={}", "b".repeat(64)).parse().unwrap());
         assert!(cookie(&headers, "a").is_none());
         assert!(parse_form(b"csrf=a&csrf=b").is_err());
+    }
+    #[test]
+    fn production_cookies_are_host_scoped_secure_and_expiring() {
+        let mut cfg = config();
+        cfg.development = false;
+        cfg.public_origin = "https://git.example.com".into();
+        let mut response = redirect("/repositories");
+        set_cookie(
+            &mut response,
+            &cfg,
+            "session",
+            &"a".repeat(64),
+            web_auth::SESSION_SECONDS,
+        );
+        let cookie = response.headers()["set-cookie"].to_str().unwrap();
+        assert!(cookie.starts_with("__Host-cpgit-session="));
+        for required in [
+            "Secure",
+            "HttpOnly",
+            "SameSite=Lax",
+            "Path=/",
+            "Max-Age=43200",
+        ] {
+            assert!(cookie.contains(required));
+        }
+        assert!(!cookie.contains("Domain="));
     }
     #[test]
     fn production_http_and_invalid_origins_are_refused() {

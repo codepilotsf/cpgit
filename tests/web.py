@@ -2,6 +2,7 @@
 """Disposable browser/SMTP/daemon integration; no external mail, TLS or target host."""
 import argparse
 import base64
+import fcntl
 import hashlib
 import http.client
 from http.cookies import SimpleCookie
@@ -111,6 +112,7 @@ def fixture(root,preview=False):
     smtp=SMTP(root);s=Service(root);web=None
     try:
         s.stop()
+        s.cfg.write_text(s.cfg.read_text().replace('max_blob_bytes = 4096','max_blob_bytes = 262144').replace('max_receive_pack_bytes = 65536','max_receive_pack_bytes = 1048576'))
         mail=root/'mail.toml';mail.write_text(f'server="127.0.0.1"\nport={smtp.server_address[1]}\nfrom="cpgit@example.com"\ntls="development"\n');mail.chmod(0o600)
         with s.cfg.open('a') as f:f.write(f'web_uid={os.getuid()}\nweb_gid={os.getgid()}\nweb_mail_file="{mail}"\n')
         s.start();s.request('PATCH',f'/v1/users/{s.operator}',{'email':'owner@example.com'},version=1)
@@ -128,6 +130,11 @@ def fixture(root,preview=False):
         login=owner.page('/login');form=Forms(login).find('/login')
         owner.request('POST','/login',{**form['fields'],'email':'owner@example.com'},headers={'Origin':'https://attacker.example'},expected=403)
         owner.login('owner@example.com',smtp)
+        old_session='; '.join(k+'='+v for k,v in owner.cookies.items())
+        owner.login('owner@example.com',smtp)
+        owner.request('GET','/repositories',headers={'Cookie':old_session},expected=303)
+        anonymous=Browser(port)
+        for path in ['/repositories','/status','/browse?id='+str(uuid.uuid4())]:anonymous.request('GET',path,expected=303)
         html=owner.page('/repositories');assert 'New repository' in html
         head,_=owner.request('GET','/repositories');assert "frame-ancestors 'none'" in head['content-security-policy'];assert head['cache-control']=='no-store'
         # Stable idempotency is carried by the form, including a browser retry.
@@ -141,18 +148,34 @@ def fixture(root,preview=False):
         member=next(u['id'] for u in s.request('GET','/v1/users')['items'] if u['display_name']=='Regular member')
         regular=Browser(port);regular.login('member@example.com',smtp);html=regular.page('/repositories');assert 'Studio website' not in html
         s.acl(repo,[(member,'reader')]);html=regular.page('/repositories');assert 'Studio website' in html and 'Private ungranted' not in html
-        regular.request('GET','/users',expected=403);regular.request('GET',f'/repository?id={private}',expected=404)
+        regular.request('GET','/users',expected=403);regular.request('GET','/status',expected=403);regular.request('GET',f'/repository?id={private}',expected=404)
         csrf=regular.csrf();regular.request('POST','/actions',{'csrf':csrf,'action':'create_user','display_name':'Escalation','email':'escalation@example.com'},expected=403)
         regular.request('POST','/actions',{'csrf':'bad','action':'create_user'},expected=403)
         s.acl(repo,[(member,'admin')]);html=regular.page('/repository?id='+repo);assert 'Save repository' in html
+        regular.request('GET',f'/confirm?action=purge&repository={repo}',expected=403)
+        regular.request('POST','/actions',{'csrf':regular.csrf(),'action':'update_user','user':member,'version':'1','service_admin':'on'},expected=403)
+        assert 'No commits yet' in regular.page('/browse?id='+repo)
         stale=Forms(html).find('update_repository');metadata=s.request('GET','/v1/repositories/'+repo);s.request('PATCH','/v1/repositories/'+repo,{'name':'Studio website updated'},version=metadata['version'])
         regular.request('POST','/actions',{**stale['fields'],'name':'Stale edit','clone_name':'studio-website','default_branch':'main'},expected=412)
         # Personal keys still pass native parsing and retain revoked fingerprints.
         key_path=root/'browser-key';run(['ssh-keygen','-q','-t','ed25519','-N','','-f',key_path]);regular.submit(regular.page('/keys'),'add_key',label='Browser test',public_key=key_path.with_suffix('.pub').read_text().strip())
         key=s.request('GET',f'/v1/users/{member}/keys')['items'][0]['id'];regular.submit(regular.page(f'/confirm?action=revoke_key&key={key}&user={member}'),'revoke_key');assert 'revoked' in regular.page('/keys')
         # Real native Git input goes through bounded upload chunks and the existing import job.
-        source=root/'source';run(['git','init','-b','main',source]);(source/'README.md').write_text('Disposable browser import\n');run(['git','-C',source,'add','.']);run(['git','-C',source,'-c','user.name=Fixture','-c','user.email=fixture@example.com','commit','-m','Fixture']);bundle=root/'source.bundle';run(['git','-C',source,'bundle','create',bundle,'--branches','--tags']);payload=bundle.read_bytes();oid=run(['git','-C',source,'rev-parse','HEAD']).stdout.strip()
-        manifest={'version':1,'repository_id':str(uuid.uuid4()),'name':'Browser import','object_format':'sha1','default_branch':'main','refs':{'refs/heads/main':oid},'state':'active','created_at':int(time.time()),'bundle_sha256':hashlib.sha256(payload).hexdigest(),'bundle_bytes':len(payload)}
+        source=root/'source';run(['git','init','-b','main',source])
+        (source/'README.md').write_text('# Browser fixture\n\n**Read only**\n\n<script>window.pwned=1</script><img src=x onerror="window.pwned=2"><iframe srcdoc=x></iframe>\n\n[bad](javascript:alert(1))\n')
+        (source/'binary.bin').write_bytes(b'\x00\x01\xff')
+        (source/'large.txt').write_text('x'*(129*1024))
+        (source/'dír').mkdir();(source/'dír'/'日本語 & %?#+.txt').write_text('<script>plain text stays escaped</script>\n')
+        (source/'link').symlink_to('/etc/passwd')
+        for n in range(105):(source/f'file-{n:03}.txt').write_text(f'File {n}\n')
+        run(['git','-C',source,'add','.']);run(['git','-C',source,'-c','user.name=Fixture','-c','user.email=fixture@example.com','commit','-m','Fixture'])
+        for n in range(21):run(['git','-C',source,'-c','user.name=Fixture','-c','user.email=fixture@example.com','commit','--allow-empty','-m',f'Recent commit {n}'])
+        oid=run(['git','-C',source,'rev-parse','HEAD']).stdout.strip()
+        run(['git','-C',source,'branch','topic/日本語'])
+        subprocess.run(['git','-C',str(source),'update-ref','--stdin'],input=''.join(f'create refs/heads/branch-{n:03} {oid}\n' for n in range(101)),text=True,check=True,capture_output=True)
+        bundle=root/'source.bundle';run(['git','-C',source,'bundle','create',bundle,'--branches','--tags']);payload=bundle.read_bytes()
+        refs={line.split(' ',1)[1]:line.split(' ',1)[0] for line in run(['git','-C',source,'show-ref']).stdout.splitlines()}
+        manifest={'version':1,'repository_id':str(uuid.uuid4()),'name':'Browser import','object_format':'sha1','default_branch':'main','refs':refs,'state':'active','created_at':int(time.time()),'bundle_sha256':hashlib.sha256(payload).hexdigest(),'bundle_bytes':len(payload)}
         (root/'source.manifest.json').write_text(json.dumps(manifest))
         upload=owner.upload('start',{'manifest':manifest},201)['upload_id']
         owner.upload('finish',{'upload_id':upload},422)
@@ -172,6 +195,64 @@ def fixture(root,preview=False):
         owner.upload('chunk',{'upload_id':upload,'offset':0,'data':base64.b64encode(b'wrong').decode()},409)
         owner.upload('finish',{'upload_id':upload});owner.upload('finish',{'upload_id':upload})
         html=owner.page('/repositories/import');head,_=owner.submit(html,'import_repository',upload_id=upload,clone_name='browser-import');import_op=urllib.parse.parse_qs(urllib.parse.urlsplit(head['location']).query)['id'][0];result=s.wait(import_op);imported=result['repository_id'];assert run(['git','--git-dir',root/'data/repos'/imported[:2]/(imported+'.git'),'rev-parse','refs/heads/main']).stdout.strip()==oid
+        # Read-only browsing: real Git, exact Unicode paths, bounded pages and safe rendering.
+        s.acl(imported,[(member,'reader')])
+        page=regular.page('/browse?id='+imported)
+        assert '<h1>Browser fixture</h1>' in page and '<strong>Read only</strong>' in page
+        assert '<script>window.pwned' not in page and '<img ' not in page and '<iframe' not in page and 'href="javascript:' not in page
+        assert 'Older commits' in page and 'Next page' in page and 'More branches' in page
+        assert 'branch-099' in page and 'file-104.txt' not in page
+        assert 'file-104.txt' in regular.page('/browse?id='+imported+'&after=file-098.txt')
+        assert 'Fixture' in regular.page('/browse?id='+imported+'&commit_page=1')
+        assert 'topic/日本語' in regular.page('/browse?id='+imported+'&branches_after=branch-099')
+        unicode_path=urllib.parse.urlencode({'id':imported,'branch':'topic/日本語','path':'dír/日本語 & %?#+.txt'})
+        assert '&lt;script&gt;plain text stays escaped&lt;/script&gt;' in regular.page('/browse?'+unicode_path)
+        assert 'binary or non-UTF-8' in regular.page('/browse?id='+imported+'&path=binary.bin')
+        assert 'limited to 128 KiB' in regular.page('/browse?id='+imported+'&path=large.txt')
+        assert '/etc/passwd' in regular.page('/browse?id='+imported+'&path=link')
+        regular.request('GET','/browse?id='+imported+'&path=../control',expected=422)
+        regular.request('GET','/browse?id='+private,expected=404)
+        # Exercise the backend directly too; HTML navigation is not its authorization boundary.
+        def bridge(path,body,expected):
+            sock=socket.socket(socket.AF_UNIX);sock.connect(str(root/'run/web.sock'))
+            conn=http.client.HTTPConnection('localhost');conn.sock=sock
+            conn.request('POST',path,json.dumps(body),{'Content-Type':'application/json'})
+            response=conn.getresponse();value=json.loads(response.read());assert response.status==expected,(path,response.status,value);conn.close();return value
+        session=next(v for k,v in regular.cookies.items() if k.endswith('-session'))
+        bridge('/browse',{'session':session,'repository':imported,'path':'dír/日本語 & %?#+.txt'},200)
+        bridge('/browse',{'session':session,'repository':private},404)
+        bridge('/browse',{'session':session,'repository':imported,'branch':'--evil'},404)
+        bridge('/request',{'session':session,'method':'GET','path':f'/v1/users/{s.operator}/keys'},404)
+        s.acl(imported,[])
+        regular.request('GET','/browse?id='+imported,expected=404)
+        bridge('/browse',{'session':session,'repository':imported},404)
+        s.acl(imported,[(member,'reader')])
+        # GUI purge submits retain exact-name, original-version and service-admin checks.
+        purge=Forms(owner.page('/confirm?action=purge&repository='+imported)).find('purge')['fields']
+        owner.request('POST','/actions',{**purge,'confirm_name':'wrong'},expected=409)
+        owner.request('POST','/actions',{**purge,'confirm_name':'Browser import','version':'0'},expected=412)
+        assert (root/'data/repos'/imported[:2]/(imported+'.git')).exists()
+        assert 'Service status' in owner.page('/status') and 'Failed operations' in owner.page('/status')
+        # A real failed native job and a storage-parked accepted job stay distinct.
+        repo_path=root/'data/repos'/imported[:2]/(imported+'.git')
+        marker=repo_path/'gitsvc-id';held=repo_path/'fixture-held-id';marker.rename(held)
+        try:
+            metadata=s.request('GET','/v1/repositories/'+imported)
+            failed=s.request('POST',f'/v1/repositories/{imported}/exports',version=metadata['version'],key=str(uuid.uuid4()))['operation_id'];s.wait_failed(failed)
+        finally:held.rename(marker)
+        assert 'failed' in owner.page('/operation?id='+failed)
+        assert 'retry OPERATION_UUID' in owner.page('/operation?id='+failed)
+        assert 'operation.export' in owner.page('/audit?repository='+imported)
+        assert failed in owner.page('/status')
+        with (root/'data/locks'/(imported+'.lock')).open('r+') as gate:
+            fcntl.flock(gate,fcntl.LOCK_EX)
+            metadata=s.request('GET','/v1/repositories/'+imported)
+            parked=s.request('POST',f'/v1/repositories/{imported}/exports',version=metadata['version'],key=str(uuid.uuid4()))['operation_id']
+            s.stop();s.cfg.write_text(s.cfg.read_text().replace('minimum_free_bytes = 0','minimum_free_bytes = 4611686018427387904'));s.start()
+            assert s.request('GET','/v1/health/ready')['ready'] is False
+        status=owner.page('/status');assert 'Storage admission is paused' in status and parked in status
+        assert 'still in progress' in owner.page('/operation?id='+parked)
+        s.stop();s.cfg.write_text(s.cfg.read_text().replace('minimum_free_bytes = 4611686018427387904','minimum_free_bytes = 0'));s.start();s.wait(parked)
         # Export is streamed, with the daemon checking current access per chunk.
         head,_=owner.submit(owner.page('/repository?id='+imported),'export');export_op=urllib.parse.parse_qs(urllib.parse.urlsplit(head['location']).query)['id'][0];s.wait(export_op)
         downloaded=owner.request('GET',f'/downloads/{export_op}/bundle')[1];export_manifest=json.loads(owner.request('GET',f'/downloads/{export_op}/manifest')[1]);assert hashlib.sha256(downloaded).hexdigest()==export_manifest['bundle_sha256'];assert export_manifest['refs']==manifest['refs']
@@ -186,8 +267,10 @@ def fixture(root,preview=False):
         # Policy database and SMTP secrets never appear in rendered screens.
         for path in ['/repositories','/users','/keys','/operations','/audit','/storage','/settings']:
             html=owner.page(path);assert s.token not in html and str(root/'data/control') not in html
+        logout_cookie='; '.join(k+'='+v for k,v in owner.cookies.items())
         owner.request('POST','/logout',{'csrf':owner.csrf()},expected=303);owner.request('GET','/repositories',expected=303)
-        print('PASS: email OTP, cookies/Origin/CSRF, scoped roles, stale edits, key revocation, idempotent forms, native bundle import/export, lifecycle, and session invalidation',flush=True)
+        owner.request('GET','/repositories',headers={'Cookie':logout_cookie},expected=303)
+        print('PASS: OTP/session rotation and revocation, CSRF, scoped roles, destructive safeguards, native bundle import/export, bounded file/branch/commit browsing, Unicode, binary/large files, README sanitization and revoked content access',flush=True)
         if preview:
             # Keep only this task's disposable local fixture alive for visual review.
             (root/'preview.json').write_text(json.dumps({'url':f'http://127.0.0.1:{port}','email':'owner@example.com','root':str(root)}))

@@ -168,5 +168,7 @@ exported by users are outside its control. Never describe purge as secure erase.
 
 The SQLite audit log is append-only through application routes and protected by
 update/delete triggers; it is not tamper-proof against the database owner or root.
-No backups are implemented. Logical restore depends on retained healthy bytes.
-Manual bundles are portability artifacts, not an automatic backup system.
+Offline full-instance recovery archives are described in [backup recovery](backup-recovery.md).
+Logical repository restore still depends on retained healthy bytes. Manual bundles
+are portability artifacts. Archives contain secrets and require encryption,
+off-server retention and a verified recovery inventory.

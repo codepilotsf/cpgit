@@ -8,6 +8,7 @@ cargo build --locked
 python3 tests/preflight.py
 python3 tests/sshd_config.py
 python3 tests/integration.py
+python3 tests/backup.py
 python3 tests/web.py
 python3 tests/installer.py
 unshare -Urmpf --mount-proc python3 tests/storage_failures.py

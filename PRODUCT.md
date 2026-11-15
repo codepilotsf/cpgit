@@ -44,10 +44,12 @@ changes to the activated service, production identities, DNS, data or remotes.
 
 ## Capabilities and Constraints
 
-- Management only: repositories, users, personal SSH keys, reader/writer/admin
-  memberships, archive/soft-delete/restore, import/export, audit and storage.
-- No repository file browser, commit/diff browser, issues, merge requests, CI,
-  registry, LFS service, deploy keys or automatic backups.
+- Repositories, users, personal SSH keys, reader/writer/admin memberships,
+  lifecycle, import/export, audit/status/storage, offline instance recovery and
+  bounded read-only file/README/recent-commit browsing. The essentials brief
+  explicitly authorizes these additions to the original management scope.
+- No diffs/reviews, issues, merge requests, CI, registry, LFS service, deploy keys,
+  web editing, backup scheduler or monitoring platform.
 - Preserve the authenticated private management boundary and current-policy
   checks. A browser session must not inherit unrestricted operator authority.
 - Preserve immutable repository paths, fingerprint and route tombstones,

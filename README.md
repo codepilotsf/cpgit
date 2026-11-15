@@ -9,8 +9,9 @@ separate service administration, archive/soft-delete/restore, an explicit
 service-admin permanent purge, an audit log, storage admission checks, and portable
 Git bundles. An optional standalone management GUI uses email one-time codes,
 with a separate unprivileged Rust web process and daemon-owned authorization.
-There is no backup service, deploy-key system, code browser, CI runner,
-branch protection, or LFS service.
+The essentials add offline full-instance recovery and read-only repository
+browsing. There is no backup scheduler, deploy-key system, CI runner, branch
+protection, web editing or LFS service.
 
 ## Browser management
 
@@ -33,7 +34,7 @@ activated `git.codepilot.com` service.
 
 ## Build and verify
 
-Linux, Git, OpenSSH client/server, a C compiler, Python 3, and the pinned Rust
+Linux, Git, OpenSSH client/server, GnuPG, a C compiler, Python 3, and the pinned Rust
 toolchain are required. SQLite 3.54.1 is bundled by the locked dependency tree.
 
 The separate public product site lives in [website/](website/README.md). It uses
@@ -103,6 +104,11 @@ retaining storage and the route. Restore returns to archived. Current keys,
 memberships, emergency denies, and quotas continue to apply. These actions cannot
 recover a lost disk or undo a force-push.
 
+Offline full-instance backup and restore commands preserve policy, repositories,
+configuration and explicitly inventoried host secrets. See the
+[recovery runbook](docs/backup-recovery.md) for maintenance, encryption and
+off-server recovery. Git bundles and soft-delete restore are not instance backups.
+
 A separate service-admin `purge` action permanently removes repository bytes and
 its repository-only export, staging, and consumed upload artifacts. It requires an
 expected version, a stable idempotency key, and the exact current display name as
@@ -143,3 +149,7 @@ The supplied [build plan](git-service-build-plan.md) is preserved unchanged.
 
 cpgit is free and open source under the [MIT License](LICENSE). Third-party
 components retain their own licenses and notices.
+
+[Essentials security review](docs/essentials-review.md) records the integrated GUI
+controls and acceptance boundaries. [Status and browsing](docs/status-and-browsing.md)
+describes read-only files/README/commits and simple external health checks.

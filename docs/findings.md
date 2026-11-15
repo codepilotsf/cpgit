@@ -53,4 +53,7 @@ measurement, not by the earlier proposed 2 GiB budget.
 The daemon owns SQLite and policy. Management, key lookup, and Git sessions use
 separate Unix sockets with peer-UID checks. Worker processes never open SQLite.
 The operator CLI talks to the same API; offline changes require exclusive ownership.
-No web UI, backup service, deploy keys, or GitLab metadata migration is in scope.
+The original standalone scope excluded a web UI and backups. Later owner briefs
+authorized the standalone console, offline full-instance recovery and read-only
+browsing; see [essentials reconciliation](essentials-review.md). Deploy keys and
+GitLab metadata migration remain outside scope.

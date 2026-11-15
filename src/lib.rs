@@ -1,6 +1,8 @@
 #![cfg(unix)]
 
 pub mod api;
+pub mod backup;
+pub mod browse;
 pub mod config;
 pub mod git;
 pub mod jobs;

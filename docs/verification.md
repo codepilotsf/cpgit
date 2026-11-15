@@ -298,3 +298,77 @@ all 36 registered hostname readiness probes pass. No Git-service upgrade or
 source visibility change was made. See [the deployment report](deployments/2026-11-15-public-website.md)
 for the artifact hash, local check retry, operational evidence and remaining
 fresh-host installer/SMTP/service-HTTPS acceptance.
+
+## Lightweight essentials, 15 November 2026
+
+The essentials branch integrates the committed standalone console at `9f08ed8`
+from `t3/server-gui-direction`; its separate unfinished website is untouched.
+No live target, production credentials, DNS, client remotes, release or deployment
+was changed. The GitLab origin/upstream remains unchanged; the CP Git snapshot
+was not pushed.
+
+Current local tools: Rust 1.99.1, Git 2.53.0, OpenSSH 10.2p1 Ubuntu-2ubuntu3.8,
+bundled SQLite 3.54.1. The final candidate's `mise exec -- bash scripts/check`
+passes formatting, strict Clippy, 32 Rust tests, the debug build, preflight,
+dedicated/shared OpenSSH checks, real Git/SSH integration, backup recovery,
+browser/SMTP integration, installer checks and the actual rootless namespace
+byte/inode ENOSPC scenarios. The namespace step passed directly for this run;
+the earlier host restriction recorded above is historical, not a substitute
+used for this candidate. `mise exec -- cargo audit` refreshed RustSec (1,509
+advisories) and found no known vulnerabilities across the 286 locked dependencies.
+
+New recovery evidence (`python3 tests/backup.py`):
+
+- Concurrent daemon ownership, absent stop assertion, existing output and failed
+  purge intent refuse backup. A committed WAL-only policy change survives the
+  consistent SQLite snapshot; raw WAL/SHM and the live ownership lock are absent.
+- Per-file/manifest hashes, safe paths and compatibility are validated. Payload,
+  manifest, truncation, trailing data, rehashed traversal and occupied destination
+  failures leave the destination unchanged. Archives are private, with no overwrite.
+- A disposable GPG-encrypted archive is copied out and back with pinned-host-key
+  OpenSSH/SFTP. The original data tree is removed, then only the retrieved copy is
+  decrypted/restored into a fresh tree. Refs, two-commit history, annotated tag,
+  Unicode file, users, keys, ACLs, configuration, host identity and revoked
+  fingerprint tombstones survive. Restored browser sessions are revoked and no
+  root-created SQLite sidecars are retained. Native restricted upload-pack works
+  for the authorized identity and fails for the revoked key; re-enrollment of
+  that revoked fingerprint remains refused. Readiness returns after restart.
+- This is a real encrypted transport/recovery rehearsal between separate
+  loopback processes on one host, **not** evidence of a second physical host,
+  real off-site retention or production identity/quota reconstruction.
+
+New GUI evidence (`cargo test --locked`, `python3 tests/web.py`): OTP replay,
+expiry/guess budgets, absent delivery, audit failure, peer UID, session rotation,
+logout replay, account/email invalidation, production cookie flags/expiry,
+Origin/CSRF, unauthenticated/cross-user reads and privilege escalation denial.
+Wrong purge names and stale versions fail through the GUI without removing data;
+repository admins remain unable to purge or promote themselves. Normal native
+SSH/CLI flows remain covered by the unchanged real-SSH scenario.
+
+Read-only browsing covers empty repositories, real imported content, more than
+100 branches/files, multiple commit pages, exact Unicode/punctuation paths,
+128-KiB text limits, binary files, symbolic-link text, malicious README sanitizing,
+direct private-backend checks and denied reads immediately after ACL revocation.
+A real failed native export appears with audit/recovery links. A separately
+accepted export remains pending while an impossible configured free-space floor
+parks it; status exposes the low-capacity warning and ready=false, then the job
+completes after capacity policy is restored. No 202/replay is labeled completion.
+
+T3 collaborative browser review used the existing approved design at 1440px,
+390px and the user's original 1280px width. Six complete PNGs and the independent
+Impeccable `ship` review are under `.impeccable/review/essentials/`. The malicious
+README produced no active script/image/iframe and did not set its attack variable;
+Unicode file navigation displayed escaped source. No document-level horizontal
+overflow occurred; wide tables retain their own scroll. The documenter confirms
+reuse of the established design system; pre-existing sidecar drift was preserved.
+
+Remaining acceptance: separate OS-identity and volume/quota reconstruction on a
+fresh host, actual off-server retention/retrieval under the operator's chosen
+storage/encryption arrangements, and public HTTPS/certificate/SMTP verification.
+Backups require stopped writers and an explicitly complete external-secret
+inventory. Restore stages configuration for deliberate installation and never
+starts service access. The five-second query/two-slot/size/page limits and
+unsupported content are documented in [status and browsing](status-and-browsing.md).
+The [security review](essentials-review.md) and [recovery runbook](backup-recovery.md)
+record procedures and boundaries. No production acceptance is inferred from these
+rootless and loopback checks.

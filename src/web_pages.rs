@@ -220,6 +220,7 @@ fn shell(b: &Browser, title: &str, current: &str, body: &str) -> String {
     ];
     if b.admin() {
         links.extend([
+            ("/status", "Status"),
             ("/users", "Users"),
             ("/audit", "Audit log"),
             ("/storage", "Storage"),
@@ -259,6 +260,8 @@ pub fn render(b: &Browser, path: &str, p: &Params) -> Result<String> {
         "/repositories/new" => new_repository(b),
         "/repositories/import" => import_repository(b, p),
         "/repository" => repository(b, p),
+        "/browse" => browse(b, p),
+        "/status" => status(b),
         "/keys" => keys(b, p),
         "/users" => users(b, p),
         "/operations" => operations(b, p),
@@ -490,6 +493,9 @@ fn repository(b: &Browser, p: &Params) -> Result<String> {
         &link("/repositories", "All repositories", ""),
     );
     body += &summary(&repo, false);
+    if ["active", "archived"].contains(&s(&repo, "state")) {
+        body += &link(&format!("/browse?id={id}"), "Browse files and commits", "");
+    }
     if !manage {
         return Ok(shell(b, s(&repo, "name"), "/repositories", &body));
     }
@@ -768,12 +774,26 @@ fn users(b: &Browser, p: &Params) -> Result<String> {
     Ok(shell(b, "Users", "/users", &body))
 }
 fn operations(b: &Browser, p: &Params) -> Result<String> {
-    let data = b.get(&format!("/v1/operations?after={}", q(param(p, "after"))))?;
+    let status = param(p, "status");
+    let data = b.get(&format!(
+        "/v1/operations?status={}&after={}",
+        q(status),
+        q(param(p, "after"))
+    ))?;
     let mut body = heading(
         "Operations",
         "Inspect durable repository work and its actual completion state.",
         &link("/operations", "Refresh", ""),
     );
+    body += "<nav class=\"actions\" aria-label=\"Operation status\">";
+    for value in ["", "pending", "running", "failed", "completed"] {
+        body += &link(
+            &format!("/operations?status={value}"),
+            if value.is_empty() { "All" } else { value },
+            "",
+        );
+    }
+    body += "</nav>";
     if items(&data).is_empty() {
         body += &empty(
             "No accessible operations on this page",
@@ -796,7 +816,7 @@ fn operations(b: &Browser, p: &Params) -> Result<String> {
         body += "</tbody></table></div>";
     }
     body += &pagination(
-        "/operations",
+        &format!("/operations?status={}", q(status)),
         &data,
         "An accepted request remains pending until its operation reports completed.",
     );
@@ -841,7 +861,15 @@ fn operation(b: &Browser, p: &Params) -> Result<String> {
         );
     }
     if let Some(repo) = op["repository_id"].as_str() {
-        body += &link(&format!("/repository?id={repo}"), "View repository", "")
+        body += &link(&format!("/repository?id={repo}"), "View repository", "");
+        body += &link(
+            &format!("/audit?repository={repo}"),
+            "Inspect repository audit",
+            "",
+        );
+    }
+    if s(&op, "status") == "failed" {
+        body += "<p class=\"notice\">Check free space/inodes, the mounted volume and file ownership. After fixing the cause, the local operator can stop Git workers and run <code>gitsvc recover --workers-stopped retry OPERATION_UUID</code>. A failed purge keeps access blocked; retry resumes its existing irreversible intent. Do not clear its barrier or remove unknown files.</p>";
     }
     Ok(shell(b, "Operation details", "/operations", &body))
 }
@@ -1152,4 +1180,235 @@ pub fn action(b: &Browser, p: &Params) -> Result<String> {
         return Ok(format!("/operation?id={op}"));
     }
     Ok(destination)
+}
+
+fn browse(b: &Browser, p: &Params) -> Result<String> {
+    let id = uid(p, "id")?;
+    let repo = b.get(&format!("/v1/repositories/{id}"))?;
+    let data = b.browse(json!({"repository":id,"branch":param(p,"branch"),"path":param(p,"path"),"after":param(p,"after"),"branches_after":param(p,"branches_after"),"commit_page":param(p,"commit_page").parse::<u32>().unwrap_or(0)}))?;
+    let branch = s(&data, "branch");
+    let path = s(&data, "path");
+    let base = format!("/browse?id={id}&branch={}", q(branch));
+    let mut body = heading(
+        s(&repo, "name"),
+        "Read-only files and recent commits.",
+        &link(&format!("/repository?id={id}"), "Repository settings", ""),
+    );
+    body += &format!(
+        "<p>Default branch: <strong>{}</strong></p><code class=\"clone\" id=\"clone-url\">{}</code><button data-copy type=\"button\">Copy URL</button>",
+        e(s(&repo, "default_branch")),
+        e(s(&repo, "ssh_url"))
+    );
+    if data["empty"] == true {
+        body += &empty(
+            "No commits yet",
+            "Push a branch over SSH to see its files and history here.",
+            "",
+        );
+        return Ok(shell(b, s(&repo, "name"), "/repositories", &body));
+    }
+    body += &format!(
+        "<form method=\"get\" action=\"/browse\" class=\"filters\">{}<label>Branch <select name=\"branch\">",
+        hidden("id", &id)
+    );
+    let branches = data["branches"].as_array().cloned().unwrap_or_default();
+    if !branches.iter().any(|v| v.as_str() == Some(branch)) {
+        body += &format!(
+            "<option selected value=\"{}\">{}</option>",
+            e(branch),
+            e(branch)
+        );
+    }
+    for name in &branches {
+        let name = name.as_str().unwrap_or("");
+        body += &format!(
+            "<option value=\"{}\" {}>{}</option>",
+            e(name),
+            if name == branch { "selected" } else { "" },
+            e(name)
+        );
+    }
+    body += "</select></label><button type=\"submit\">Open branch</button></form>";
+    if let Some(next) = data["branches_next_after"].as_str() {
+        body += &link(
+            &format!("{base}&branches_after={}", q(next)),
+            "More branches",
+            "",
+        );
+    }
+    body += &format!(
+        "<p class=\"help\">Snapshot {}. A new request follows the branch’s current tip.</p>",
+        short(s(&data, "commit"))
+    );
+    body += &format!(
+        "<nav class=\"actions\" aria-label=\"Repository path\">{}",
+        link(&base, "Repository root", "")
+    );
+    let mut prefix = String::new();
+    for component in path.split('/').filter(|c| !c.is_empty()) {
+        if !prefix.is_empty() {
+            prefix.push('/');
+        }
+        prefix.push_str(component);
+        body += &link(&format!("{base}&path={}", q(&prefix)), component, "");
+    }
+    body += "</nav><section class=\"section\"><h2>Files</h2>";
+    if data["directory_limited"] == true {
+        body += "<p class=\"notice warning\">This directory exceeds the browser’s bounded query limit. Clone over SSH to inspect it.</p>";
+    } else if data["file"].is_object() {
+        body += &file_view(&data["file"], path);
+    } else {
+        body += "<div class=\"table-scroll\"><table><thead><tr><th>Name</th><th>Type</th></tr></thead><tbody>";
+        for entry in data["entries"].as_array().into_iter().flatten() {
+            let name = e(s(entry, "name"));
+            let value = if s(entry, "kind") == "submodule" {
+                name
+            } else {
+                format!(
+                    "<a href=\"{}\">{name}</a>",
+                    e(&format!("{base}&path={}", q(s(entry, "path"))))
+                )
+            };
+            body += &format!("<tr><td>{value}</td><td>{}</td></tr>", e(s(entry, "kind")));
+        }
+        body += "</tbody></table></div>";
+        body += &pagination(
+            &format!("{base}&path={}", q(path)),
+            &data,
+            "Up to 100 entries per page. Symbolic links are shown as text; submodules require a clone.",
+        );
+        if data["non_utf8_names"] == true {
+            body += "<p class=\"notice warning\">Some filenames are not UTF-8. Use an SSH clone to inspect them.</p>";
+        }
+    }
+    if data["readme"].is_object() {
+        body += &format!(
+            "<section class=\"section\"><h2>{}</h2>{}</section>",
+            e(s(&data["readme"], "name")),
+            file_view(&data["readme"], s(&data["readme"], "name"))
+        );
+    }
+    body += "</section><section class=\"section\"><h2>Recent commits</h2><div class=\"table-scroll\"><table><thead><tr><th>Commit</th><th>Author</th><th>Date</th></tr></thead><tbody>";
+    for commit in data["commits"].as_array().into_iter().flatten() {
+        body += &format!(
+            "<tr><td>{}<small class=\"code\">{}</small></td><td>{}</td><td>{}</td></tr>",
+            e(s(commit, "subject")),
+            short(s(commit, "id")),
+            e(s(commit, "author")),
+            timestamp(&commit["timestamp"])
+        );
+    }
+    body += "</tbody></table></div><div class=\"actions\">";
+    if param(p, "commit_page").parse::<u32>().unwrap_or(0) > 0 {
+        body += &link(&format!("{base}&path={}", q(path)), "Newest commits", "");
+    }
+    if let Some(page) = data["commits_next_page"].as_u64() {
+        body += &link(
+            &format!("{base}&path={}&commit_page={page}", q(path)),
+            "Older commits",
+            "",
+        );
+    }
+    body += "</div></section>";
+    Ok(shell(b, s(&repo, "name"), "/repositories", &body))
+}
+fn file_view(file: &Value, path: &str) -> String {
+    match s(file,"kind") {
+        "text" => {
+            if path.to_ascii_lowercase().ends_with(".md") || path.to_ascii_lowercase().ends_with(".markdown") {
+                format!("<article class=\"markdown\">{}</article>",crate::browse::markdown(s(file,"text")))
+            } else {format!("<pre class=\"pre source\"><code>{}</code></pre>",e(s(file,"text")))}
+        }
+        "large" => format!("<p class=\"notice\">This file is {}. Text previews are limited to 128 KiB; clone over SSH to inspect it.</p>",bytes(&file["bytes"])),
+        "binary" => "<p class=\"notice\">This is a binary or non-UTF-8 file. Clone over SSH to inspect it.</p>".into(),
+        _ => "<p class=\"notice\">Submodules are not expanded. Clone over SSH to inspect their contents.</p>".into(),
+    }
+}
+fn status(b: &Browser) -> Result<String> {
+    ensure!(b.admin(), "forbidden");
+    let ready = b.get("/v1/health/ready").unwrap_or(json!({"ready":false}));
+    let storage = b.get("/v1/storage")?;
+    let sessions = b.get("/v1/sessions")?;
+    let mut body = heading(
+        "Service status",
+        "Inspect readiness, capacity and work needing attention.",
+        &link("/status", "Refresh", ""),
+    );
+    if ready["ready"] != true {
+        body += "<p class=\"notice warning\">The service is not ready for normal work. Check storage below, the mounted volume and control/audit storage before resuming access.</p>";
+    }
+    body += &format!(
+        "<dl class=\"details status-details\"><dt>Ready</dt><dd>{}</dd><dt>Git sessions</dt><dd>{}</dd><dt>Free space</dt><dd>{}</dd><dt>Free inodes</dt><dd>{}</dd><dt>Reserved capacity</dt><dd>{}</dd></dl>",
+        if ready["ready"] == true { "Yes" } else { "No" },
+        sessions["outstanding_sessions"],
+        bytes(&storage["free_bytes"]),
+        storage["free_inodes"],
+        bytes(&storage["reserved_bytes"])
+    );
+    if storage["safe"] != true {
+        body += "<p class=\"notice warning\">Storage admission is paused. Restore free bytes/inodes or resolve reservations on the correct volume. Archive and recoverable deletion retain bytes. Never purge a repository or prune objects as an automatic space remedy.</p>";
+    }
+    body += &link("/storage", "Inspect storage limits", "");
+    body += "<section class=\"section\"><h2>Work needing attention</h2><nav class=\"actions\" aria-label=\"Operation state\">";
+    let mut rows = Vec::new();
+    for (state, label) in [
+        ("failed", "Failed operations"),
+        ("pending", "Pending operations"),
+        ("running", "Running operations"),
+    ] {
+        let data = b.get(&format!("/v1/operations?status={state}"))?;
+        body += &link(&format!("/operations?status={state}"), label, "");
+        rows.extend(items(&data).into_iter().take(20).cloned());
+    }
+    body += "</nav>";
+    if rows.is_empty() {
+        body += "<p>No pending, running or failed operations.</p>";
+    } else {
+        body += "<div class=\"table-scroll\"><table><thead><tr><th>Operation / repository</th><th>Phase</th><th>State / error</th><th>History</th></tr></thead><tbody>";
+        for op in &rows {
+            body += &format!(
+                "<tr><td>{}<small class=\"code\">{}</small></td><td>{}</td><td>{} {}</td><td>{}</td></tr>",
+                link(
+                    &format!("/operation?id={}", q(s(op, "id"))),
+                    s(op, "kind"),
+                    ""
+                ),
+                short(s(op, "repository_id")),
+                e(s(op, "phase")),
+                badge(s(op, "status")),
+                e(s(op, "error")),
+                link(
+                    &format!("/audit?repository={}", q(s(op, "repository_id"))),
+                    "Audit",
+                    ""
+                )
+            );
+        }
+        body += "</tbody></table></div>";
+    }
+    body += "<p class=\"help\">Up to 20 operations per state, failures first. Open an operation for its cause and recovery steps. Accepted work is pending until it completes.</p></section><section class=\"section\"><h2>Active Git sessions</h2>";
+    if items(&sessions).is_empty() {
+        body += "<p>No active Git sessions.</p>";
+    } else {
+        body += "<div class=\"table-scroll\"><table><thead><tr><th>Repository</th><th>Operation</th><th>Current policy</th></tr></thead><tbody>";
+        for session in items(&sessions) {
+            body += &format!(
+                "<tr><td>{}</td><td>{}</td><td>{}</td></tr>",
+                link(
+                    &format!("/repository?id={}", q(s(session, "repository_id"))),
+                    s(session, "repository_id"),
+                    ""
+                ),
+                e(s(session, "operation")),
+                if session["policy_allows"] == true {
+                    "Allowed"
+                } else {
+                    "Revoked; waiting for termination"
+                }
+            );
+        }
+        body += "</tbody></table></div>";
+    }
+    body += "</section><section class=\"section\"><h2>Recovery and backups</h2><p>Archive preserves reads; recoverable deletion retains bytes but blocks Git access; restore returns to archived. Permanent purge is irreversible and requires a service administrator.</p><p>Check the external backup job’s exit status, remote checksum and last successful restore rehearsal. Repository exports are not full-instance backups. This view does not claim a backup exists.</p></section>";
+    Ok(shell(b, "Service status", "/status", &body))
 }

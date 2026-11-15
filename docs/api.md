@@ -204,3 +204,21 @@ self-contained, pass native Git verification/fsck, and match the full manifest.
 Unsupported refs, incomplete history, oversized blobs and reachable LFS pointers
 fail validation. Source fetching, submodules and LFS data transfer are outside the
 service. No import can target an existing live repository.
+
+## Essentials additions
+
+`GET /v1/operations?status=pending|running|completed|failed` filters before the
+existing bounded pagination and permission checks. Omit status for all states.
+`GET /v1/health/ready` retains the storage diagnostic report even below admission
+floors; `ready`/`write_available` become false there, while `read_available`
+distinguishes service-wide read admission from shutdown (repository policy and
+barriers still apply). A JSON `ready=false` requires callers to inspect the body;
+HTTP 200 supplies the diagnostic response, not a readiness success assertion.
+
+The peer-UID-restricted web socket adds `POST /browse` with a browser `session`,
+`repository` UUID and optional `branch`, repository-relative `path`, directory
+`after`, `branches_after` and `commit_page`. This is an internal GUI transport,
+not a public management endpoint or an operator-token route. The daemon checks
+current permissions before/after native queries. See [bounds and rendering](status-and-browsing.md).
+Offline `backup create|verify|restore` operates independently of HTTP; see
+[archive contents and recovery](backup-recovery.md).
