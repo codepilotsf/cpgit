@@ -13,6 +13,7 @@ import sqlite3
 import subprocess
 import tempfile
 import time
+import uuid
 from integration import BIN, Service, run
 
 
@@ -53,6 +54,14 @@ def recovery(root):
         db.execute('INSERT INTO web_sessions(id_hash,user_id,user_version,expires_at,created_at) VALUES(?,?,?,?,?)', ('a'*64,writer,1,int(time.time())+3600,int(time.time())))
         db.commit()
         assert (root/'data/control/service.sqlite3-wal').stat().st_size > 0
+        failed_purge = str(uuid.uuid4())
+        db.execute("INSERT INTO operations(id,kind,repository_id,phase,status,created_at,updated_at) VALUES(?,'purge',?,'validation_failed','failed',?,?)", (failed_purge,repo,int(time.time()),int(time.time())))
+        db.commit()
+        s.cli('backup','create','--workers-stopped','--inventory',inventory,'--output',archive,ok=False)
+        assert not archive.exists()
+        # End this injected fault as an ordinary failed check; no real purge runs.
+        db.execute("UPDATE operations SET kind='maintenance-check' WHERE id=?", (failed_purge,))
+        db.commit()
         result = json.loads(s.cli('backup', 'create', '--workers-stopped', '--inventory', inventory, '--output', archive).stdout)
         db.close()
         assert result['status'] == 'completed' and archive.stat().st_mode & 0o077 == 0
@@ -130,6 +139,7 @@ Subsystem sftp internal-sftp
         run([*gpg,'--output',recovered_archive,'--decrypt',returned]); recovered_archive.chmod(0o600)
         run([BIN,'backup','restore',recovered_archive,destination,'--workers-stopped'])
         recovered = destination/'data'
+        assert not list((recovered/'control').glob('service.sqlite3-*'))
         assert run(['git','--git-dir',recovered/'repos'/repo[:2]/(repo+'.git'),'show-ref']).stdout == refs
         assert run(['git','--git-dir',recovered/'repos'/repo[:2]/(repo+'.git'),'rev-list','--count','main']).stdout.strip() == '2'
         assert (destination/'system'/hostkey.relative_to('/')).read_bytes() == hostkey.read_bytes()
@@ -148,6 +158,12 @@ Subsystem sftp internal-sftp
         public = revoked_path.with_suffix('.pub').read_text().split()
         assert s.cli('authorized-key', *public[:2]).stdout.strip() == ''
         s.api('POST',f'/v1/users/{writer}/keys',{'label':'reuse','public_key':revoked_path.with_suffix('.pub').read_text().strip()},expected=409)
+        # Exercise the actual restricted Git entry point under restored current policy.
+        command=f"git-upload-pack 'repos/{repo}.git'"
+        for identity,allowed in [(key,True),(revoked_key,False)]:
+            result=subprocess.run([str(BIN),'--config',str(s.cfg),'restricted-login','-c','gitsvc-session '+identity],input=b'0000',capture_output=True,env={**os.environ,'SSH_ORIGINAL_COMMAND':command},timeout=15)
+            assert (result.returncode == 0) == allowed,(identity,result.returncode,result.stderr)
+            if allowed:assert b'refs/heads/main' in result.stdout
         assert s.request('GET','/v1/health/ready')['ready']
         print('PASS: encrypted OpenSSH off-server transport rehearsal; fresh restore preserves refs/history, configuration, host identity, users, ACLs and revoked-key tombstones',flush=True)
     finally:

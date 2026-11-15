@@ -59,7 +59,8 @@ A later purge does not erase copies in older backups.
 
 1. Block **new Git logins** on both listeners without stopping administrative
    SSH. Drain operations while the daemon runs. Resolve pending/failed work as
-   appropriate; `pending` and `running` work must finish before backup.
+   appropriate; `pending` and `running` work must finish before backup. Failed
+   purge intents must also be resolved: a partially removed repository cannot pass restore fsck.
 2. Stop the web process, daemon, dedicated Git listener and **all Git workers**,
    including shared-port SSH session scopes. Use the host-specific runbook; do
    not stop shared administrative SSH. Reconcile interrupted sessions offline

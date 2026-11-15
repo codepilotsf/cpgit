@@ -219,6 +219,15 @@ pub fn create(
         pending == 0 && sessions == 0,
         "drain operations and reconcile interrupted sessions before backup"
     );
+    let failed_purge: i64 = db.query_row(
+        "SELECT count(*) FROM operations WHERE kind='purge' AND status='failed'",
+        [],
+        |r| r.get(0),
+    )?;
+    ensure!(
+        failed_purge == 0,
+        "resolve failed purge intents before backup; partially removed repositories cannot pass recovery validation"
+    );
     let mut inventory: Inventory = serde_json::from_reader(input(inventory)?)?;
     ensure!(
         inventory.paths.iter().any(|s| s.purpose == "ssh-host-key"),
@@ -463,7 +472,7 @@ pub fn restore(archive: &Path, destination: &Path) -> Result<Value> {
     let db_path = data.join("control/service.sqlite3");
     drop(database(&db_path)?);
     let db = Connection::open(&db_path)?;
-    db.execute_batch("BEGIN IMMEDIATE; UPDATE web_sessions SET revoked_at=COALESCE(revoked_at,unixepoch()); UPDATE web_challenges SET attempts=5;")?;
+    db.execute_batch("PRAGMA journal_mode=DELETE; BEGIN IMMEDIATE; UPDATE web_sessions SET revoked_at=COALESCE(revoked_at,unixepoch()); UPDATE web_challenges SET attempts=5;")?;
     store::audit(
         &db,
         "offline-operator",
