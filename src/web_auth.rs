@@ -290,6 +290,9 @@ pub fn dispatch(shared: &Shared, path: &str, body: &Value, peer_uid: u32) -> Res
         ensure!(core.cfg.web_uid == Some(peer_uid), "forbidden");
         core.cfg.verify_volume()?;
     }
+    if path == "/browse" {
+        return crate::browse::dispatch(shared, peer_uid, body);
+    }
     if path == "/login/request" {
         let (challenge, mail) = {
             let core = shared.lock().unwrap();

@@ -29,6 +29,8 @@ tokio = { version = "1.54.1", features = ["rt", "macros", "net", "signal", "time
 tokio-stream = "0.1.17"
 toml = "1.1.8"
 uuid = { version = "1.29.0", features = ["v4", "serde"] }
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+ammonia = "4.2"
 
 [dev-dependencies]
 tempfile = "3.27.0"

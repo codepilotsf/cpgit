@@ -455,8 +455,13 @@ fn read(core: &mut Core, caller: &Caller, parts: &[&str], query: &str) -> Result
             json!({"items":items,"next_after":next})
         }
         ["v1", "operations"] => {
-            let mut stmt=core.db.prepare("SELECT id,kind,repository_id,phase,status,error,updated_at FROM operations WHERE id>? ORDER BY id LIMIT 101")?;
-            let rows=stmt.query_map([page(query,"after").unwrap_or_default()],|r|Ok(json!({"id":r.get::<_,String>(0)?,"kind":r.get::<_,String>(1)?,"repository_id":r.get::<_,Option<String>>(2)?,"phase":r.get::<_,String>(3)?,"status":r.get::<_,String>(4)?,"error":r.get::<_,Option<String>>(5)?,"updated_at":r.get::<_,i64>(6)?})))?.collect::<std::result::Result<Vec<_>,_>>()?;
+            let status = page(query, "status").unwrap_or_default();
+            ensure!(
+                ["", "pending", "running", "completed", "failed"].contains(&status.as_str()),
+                "invalid_input"
+            );
+            let mut stmt=core.db.prepare("SELECT id,kind,repository_id,phase,status,error,updated_at FROM operations WHERE id>? AND (?='' OR status=?) ORDER BY id LIMIT 101")?;
+            let rows=stmt.query_map(params![page(query,"after").unwrap_or_default(),status,status],|r|Ok(json!({"id":r.get::<_,String>(0)?,"kind":r.get::<_,String>(1)?,"repository_id":r.get::<_,Option<String>>(2)?,"phase":r.get::<_,String>(3)?,"status":r.get::<_,String>(4)?,"error":r.get::<_,Option<String>>(5)?,"updated_at":r.get::<_,i64>(6)?})))?.collect::<std::result::Result<Vec<_>,_>>()?;
             let next = if rows.len() > 100 {
                 rows.get(99).map(|v| v["id"].clone())
             } else {
@@ -500,7 +505,8 @@ fn read(core: &mut Core, caller: &Caller, parts: &[&str], query: &str) -> Result
             );
             core.db
                 .execute("UPDATE health_probe SET nonce=? WHERE id=1", [id()])?;
-            json!({"ready":!core.shutting_down,"policy_revision":store::revision(&core.db)?,"sqlite":rusqlite::version(),"sessions":core.sessions.len(),"storage":git::capacity(&core.cfg,core.reserved(),0).ok()})
+            let storage = git::capacity_report(&core.cfg, core.reserved())?;
+            json!({"ready":!core.shutting_down && storage["safe"]==true,"read_available":!core.shutting_down,"write_available":!core.shutting_down && storage["safe"]==true,"policy_revision":store::revision(&core.db)?,"sqlite":rusqlite::version(),"sessions":core.sessions.len(),"storage":storage})
         }
         ["v1", "storage"] => {
             admin(caller)?;

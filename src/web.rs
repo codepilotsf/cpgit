@@ -179,6 +179,10 @@ impl Browser {
             &json!({"session":self.session,"csrf":web_auth::csrf(&self.session),"method":method,"path":path,"body":body,"version":version,"idempotency_key":idem}),
         )
     }
+    pub fn browse(&self, mut body: Value) -> Result<Value> {
+        body["session"] = json!(self.session);
+        rpc(&self.cfg, "/browse", &body)
+    }
     pub fn admin(&self) -> bool {
         self.info["admin"].as_bool() == Some(true)
     }
