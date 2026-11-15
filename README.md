@@ -99,6 +99,11 @@ retaining storage and the route. Restore returns to archived. Current keys,
 memberships, emergency denies, and quotas continue to apply. These actions cannot
 recover a lost disk or undo a force-push.
 
+Offline full-instance backup and restore commands preserve policy, repositories,
+configuration and explicitly inventoried host secrets. See the
+[recovery runbook](docs/backup-recovery.md) for maintenance, encryption and
+off-server recovery. Git bundles and soft-delete restore are not instance backups.
+
 A separate service-admin `purge` action permanently removes repository bytes and
 its repository-only export, staging, and consumed upload artifacts. It requires an
 expected version, a stable idempotency key, and the exact current display name as

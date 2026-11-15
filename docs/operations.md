@@ -335,4 +335,5 @@ Relocation is explicitly initiated offline maintenance. Stop writers/workers and
 daemon, checkpoint/close SQLite cleanly, copy complete persistent state including
 host keys, verify ownership, hashes, refs and fsck on the destination, adapt the
 confirmed storage boundary/IDs, then switch endpoints only when authorized. Do not
-copy a live SQLite file alone. There is no automatic backup or replication system.
+copy a live SQLite file alone. Use the [offline full-instance backup/recovery runbook](backup-recovery.md) for
+disaster recovery. There is no built-in scheduler or replication system.

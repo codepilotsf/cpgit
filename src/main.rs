@@ -14,6 +14,11 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Commands {
+    /// Offline full-instance recovery archives; stop daemon, web, SSH and workers first.
+    Backup {
+        #[command(subcommand)]
+        action: Backup,
+    },
     /// Initialize a new service; prints the bootstrap token exactly once.
     Init {
         #[arg(long)]
@@ -80,6 +85,27 @@ enum Commands {
         workers_stopped: bool,
         #[command(subcommand)]
         action: Recovery,
+    },
+}
+#[derive(Subcommand)]
+enum Backup {
+    /// Create a private, checksummed archive using an explicit host-file inventory.
+    Create {
+        #[arg(long)]
+        workers_stopped: bool,
+        #[arg(long)]
+        inventory: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// Validate every checksum, path and format version without restoring.
+    Verify { archive: PathBuf },
+    /// Restore to a new private recovery tree; never overwrite or start services.
+    Restore {
+        archive: PathBuf,
+        destination: PathBuf,
+        #[arg(long)]
+        workers_stopped: bool,
     },
 }
 #[derive(Subcommand)]
@@ -183,8 +209,41 @@ async fn run() -> Result<()> {
     if let Commands::Web { web_config } = &cli.command {
         return gitsvc::web::serve(web_config).await;
     }
+    if let Commands::Backup { action } = &cli.command {
+        let result = match action {
+            Backup::Create {
+                workers_stopped,
+                inventory,
+                output,
+            } => {
+                ensure!(
+                    *workers_stopped,
+                    "stop daemon, web, Git listeners and workers; pass --workers-stopped"
+                );
+                let cfg = Config::load(&cli.config)?;
+                gitsvc::backup::create(&cfg, &cli.config, inventory, output)?
+            }
+            Backup::Verify { archive } => {
+                json!({"status":"verified","manifest":gitsvc::backup::verify(archive)?})
+            }
+            Backup::Restore {
+                archive,
+                destination,
+                workers_stopped,
+            } => {
+                ensure!(
+                    *workers_stopped,
+                    "replacement services and workers must be stopped; pass --workers-stopped"
+                );
+                gitsvc::backup::restore(archive, destination)?
+            }
+        };
+        println!("{}", serde_json::to_string_pretty(&result)?);
+        return Ok(());
+    }
     let cfg = Config::load(&cli.config)?;
     match cli.command {
+        Commands::Backup { .. } => unreachable!(),
         Commands::Init { admin_email } => println!(
             "{}",
             serde_json::to_string_pretty(&store::bootstrap_with_email(
