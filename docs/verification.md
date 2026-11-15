@@ -286,3 +286,15 @@ states that limitation; repository visibility and public release hosting are
 pending owner direction. No site, release, DNS, active Git service or production
 credential was changed. Actual fresh-host installer/SMTP/HTTPS acceptance remains
 separate from this public website's local checks.
+
+## Public website activation, 15 November 2026
+
+The owner subsequently authorized the website at https://cpgit.codepilot.com and
+its labeled Linux x86-64 installer preview. Native ItsyKit deployment activated
+commit `087ca49` with a trusted HTTPS certificate. Public pages, canonical/SEO
+metadata, download/checksum/range requests, private-path denial and browser
+navigation/copying pass. All 35 previous host routes and policies were preserved;
+all 36 registered hostname readiness probes pass. No Git-service upgrade or
+source visibility change was made. See [the deployment report](deployments/2026-11-15-public-website.md)
+for the artifact hash, local check retry, operational evidence and remaining
+fresh-host installer/SMTP/service-HTTPS acceptance.

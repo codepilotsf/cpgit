@@ -53,6 +53,9 @@ the existing ItsyKit host; no Git-service or server upgrade is part of this
 website rollout. Use `itsy status` to inspect the configured branch and target.
 `itsy deploy` requires clean committed source and publishes only that snapshot.
 
+The initial activation and public verification are recorded in
+[the deployment report](../docs/deployments/2026-11-15-public-website.md).
+
 The current GitLab repository redirects anonymous visitors to sign-in; the source
 page says so. Source visibility remains a separate owner decision. Preserve the
 preview labels: actual fresh-host installation, real email delivery and public
