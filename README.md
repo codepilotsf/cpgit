@@ -134,3 +134,8 @@ authority inside the mutation transaction. See the
 The supplied [build plan](git-service-build-plan.md) is preserved unchanged.
 [Findings](docs/findings.md), [security boundaries](docs/security.md), and
 [operator runbooks](docs/operations.md) describe the implementation and its limits.
+
+## License
+
+cpgit is free and open source under the [MIT License](LICENSE). Third-party
+components retain their own licenses and notices.

@@ -11,6 +11,10 @@ web
 Rust with the service's existing Axum dependency. Server-rendered HTML and CSS
 with minimal JavaScript. The owner selected this instead of ItsyKit.
 
+The separate public product website uses **ItsyKit**, with ordinary HTML/CSS,
+layouts and minimal JavaScript. This supersedes the earlier plain static-file
+choice for that site. The installed management service remains Rust/Axum.
+
 ## Users
 
 Service administrators manage the installation. Regular users manage their own
@@ -61,6 +65,11 @@ changes to the activated service, production identities, DNS, data or remotes.
   no external email provider has been selected.
 
 ## Brand Commitments
+
+The confirmed public product name is **cpgit**. A public product website should
+promote the standalone tool and make installation instructions easy to follow.
+The owner selected free and open-source distribution under the **MIT License**.
+Public source/download locations remain undecided.
 
 Use Impeccable and real Mobbin references. Keep the interface lightweight and
 focused on management. The owner selected the **Familiar standard** direction:
