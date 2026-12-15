@@ -343,6 +343,74 @@ LogLevel VERBOSE
         run(['git','init',fresh])
         run(['git','fetch',example_url,'main'],cwd=fresh,env=git_env(rpath))
         assert run(['git','rev-parse','FETCH_HEAD'],cwd=fresh).stdout.strip()==second
+        # A native target push can integrate a PR outside the review UI. Only
+        # the included topic closes, even when the target advances past its tip.
+        def propose(branch, head):
+            return pull('create',writer,body=dict(source=branch,target='main',head=head,
+                        target_oid=second,title=branch,body=''),key='open-'+head)['number']
+        included=revision('External integration')
+        number=propose(topic,included)
+        contributor('switch','-c','separate',second)
+        topic='separate'
+        independent=propose(topic,revision('Separate change'))
+        contributor('switch','t3/add-skills')
+        contributor('commit','--allow-empty','-m','Later commit')
+        advanced=contributor('rev-parse','HEAD')
+        contributor('push',example_url,'HEAD:main')
+        def await_close(n):
+            for _ in range(80):
+                closed=pull('list',reader,body=dict(state='closed'))['items']
+                if any(item['number']==n for item in closed):
+                    return agent('view',str(n))
+                time.sleep(.1)
+            raise AssertionError(agent('view',str(n)))
+        closed=await_close(number)
+        assert closed['state']=='closed' and closed['version']==2 and closed['result'] is None,closed
+        event=closed['events']['items'][0]
+        assert event['action']=='external_integration' and event['head']==included and event['target_oid']==advanced
+        assert [p['number'] for p in agent('list')['items']]==[independent]
+        assert [p['number'] for p in agent('list','--state','closed')['items']]==[number]
+        assert agent('view','1')['state']=='merged'
+        assert contributor('ls-remote',example_url,'refs/heads/main').startswith(advanced)
+        print('PASS: external push closes only the integrated request and preserves later work',flush=True)
+        # Simulate a failed metadata write after a normal fast-forward. No
+        # partial closure may survive, and startup must repair it exactly once.
+        contributor('switch',topic)
+        contributor('merge','--no-edit','-X','ours',advanced)
+        replacement=contributor('rev-parse','HEAD')
+        db_path=root/'data/control/service.sqlite3'
+        def evidence(db):
+            return db.execute("SELECT count(*) FROM audit_events WHERE action='pull.external_integration' AND target=?",
+                              (example,)).fetchone()[0]
+        with sqlite3.connect(db_path) as db:
+            assert evidence(db)==1
+            db.execute("""CREATE TRIGGER reject_closure BEFORE INSERT ON audit_events
+                WHEN NEW.action='pull.external_integration'
+                BEGIN SELECT RAISE(ABORT,'fixture'); END""")
+        # One receive updates both branches, with the source recorded last.
+        contributor('push',example_url,'HEAD:main','HEAD:'+topic)
+        for _ in range(80):
+            if 'external pull request reconciliation deferred' in (root/'service.log').read_text():
+                break
+            time.sleep(.1)
+        else:
+            raise AssertionError('missing failed reconciliation')
+        assert agent('view',str(independent))['state']=='open'
+        s.stop()
+        with sqlite3.connect(db_path) as db:
+            assert evidence(db)==1
+            refs=db.execute("""SELECT json_extract(details,'$.ref'),correlation_id FROM audit_events
+                WHERE action='git.ref_update' AND target=? ORDER BY id DESC LIMIT 2""",(example,)).fetchall()
+            assert [ref for ref,_ in refs]==['refs/heads/'+topic,'refs/heads/main'] and refs[0][1]==refs[1][1],refs
+            db.execute('DROP TRIGGER reject_closure')
+        s.start()
+        repaired=await_close(independent)
+        assert repaired['version']==2 and repaired['head']==repaired['target_oid']==replacement
+        assert [e['action'] for e in repaired['events']['items']]==['external_integration','create']
+        assert not agent('list')['items']
+        with sqlite3.connect(db_path) as db:
+            assert evidence(db)==2
+        print('PASS: audit failure rolls back automatic closure and startup reconciles the fast-forward',flush=True)
         example_meta=s.request('GET','/v1/repositories/'+example)
         s.request('PATCH','/v1/repositories/'+example,dict(clone_name='skills-demo'),version=example_meta['version'])
         assert raw(dict(route='example',op='view',body=dict(number=1)))==404

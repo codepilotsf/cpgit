@@ -1,6 +1,7 @@
 //! Repository-scoped review operations. The trusted API client asserts a regular
 //! user. No service or application role substitutes for current membership.
 mod comparison;
+pub(crate) mod external;
 use crate::{
     api::{Reply, etag},
     git, now,

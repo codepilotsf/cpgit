@@ -39,6 +39,25 @@ be merged. Divergence means the author must update the source branch. It does
 not establish a content conflict. A merge updates the target directly to the
 reviewed source, leaving the source intact. No checkout or merge commit occurs.
 
+### Integration outside Hub
+
+After an SSH push the daemon checks open proposals in the background. It
+also checks on startup and retries periodically. A confirmed target update
+since creation or reopening must match the current target, and Git must
+prove the current source tip is reachable from it. This covers fast-forwards,
+merge commits and a target that has advanced further. A later source-only
+push, missing branch or inconclusive comparison leaves the request open.
+A squash or rebase without the original commits cannot prove ancestry.
+
+The service closes a qualifying request without writing refs or granting
+the SSH client any review permissions. It records an `external_integration`
+event with the pusher and both tips and a `pull.external_integration` audit
+entry correlated with the receive session. The state, event and audit
+commit together. Look under **Closed** for these requests. **Merged** and
+the merge receipt remain specific to the trusted merge operation.
+
+### Comparison history and limits
+
 Live open and closed comparisons follow the branches. Merged views use the
 recorded pair and report live tips separately. Earlier events keep object IDs,
 not copies or hidden refs. If Git no longer has those objects the historical

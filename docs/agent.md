@@ -85,10 +85,12 @@ checkout or UUID address. The PR number and review link do not change.
 The CLI writes JSON on success. Exit 1 means a local, SSH or transport
 failure, 2 invalid input, 3 denied or missing, 4 stale version or conflict,
 5 temporary contention or service failure. On conflict, re-read before
-making another decision. Keep approval, change requests, closure, reopening
-and merge in the trusted review application. A direct push remains a direct
-push. A generic URL does not enable a source-control provider's link, watch
-or merge integrations.
+making another decision. Use the trusted review application to approve,
+request changes, manually close, reopen or merge. After an authorized direct
+push integrates the source, CP Git [checks ancestry](pull-requests.md#integration-outside-hub)
+and automatically closes the PR. Check `view` for the `external_integration`
+event or use `list --state closed`. A generic URL does not enable a
+source-control provider's link, watch or merge integrations.
 
 ## SSH contract
 

@@ -342,6 +342,7 @@ impl Core {
         tx.commit()?;
         if write {
             self.reconcile_refs(&sid, &repo_id)?;
+            crate::pulls::external::PUSH.notify_one();
             self.measure(&repo_id)?;
         }
         self.db.execute(

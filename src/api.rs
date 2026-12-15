@@ -232,6 +232,7 @@ pub async fn serve(cfg: Config) -> Result<()> {
             .await
         }));
     }
+    let reviews = tokio::spawn(crate::pulls::external::run(shared.clone(), rx.clone()));
     let worker_shared = shared.clone();
     let mut worker_stop = rx.clone();
     let worker = tokio::spawn(async move {
@@ -259,6 +260,7 @@ pub async fn serve(cfg: Config) -> Result<()> {
         let _ = tokio::time::timeout(Duration::from_secs(5), h).await;
     }
     let _ = worker.await;
+    reviews.await?;
     shared
         .lock()
         .unwrap()
