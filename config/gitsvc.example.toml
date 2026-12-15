@@ -14,6 +14,8 @@ lookup_gid = 2002
 # web_uid = 2003
 # web_gid = 2003
 # web_mail_file = "/etc/gitsvc/mail.toml"
+# Optional isolated URL import: install/review fetch config, socket and worker.
+# fetch_socket = "/run/gitsvc-fetch/fetch.sock"
 public_ssh_host = "git.example.com"
 # Shared host SSH on port 22 uses packaging/sshd_git.conf; this is advertised
 # metadata, not a listener setting. Use 2222 for the separate legacy listener.

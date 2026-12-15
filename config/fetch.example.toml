@@ -1,0 +1,13 @@
+# Read by gitfetch only. No policy, SMTP, operator or TLS credentials belong here.
+# The unit bind-mounts DATA_ROOT/source-fetch here without granting traversal
+# through the daemon's private data root. Both paths use the same bounded volume.
+root = "/var/lib/gitsvc-fetch"
+git = "/usr/bin/git"
+askpass = "/usr/local/libexec/gitsvc-askpass"
+daemon_uid = 2000
+worker_uid = 2004
+max_bytes = 536870912
+timeout_seconds = 900
+minimum_free_bytes = 5368709120
+minimum_free_percent = 15
+minimum_free_inodes = 1024

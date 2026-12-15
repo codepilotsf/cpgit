@@ -34,6 +34,7 @@ regular, private, and owned by the operator. `status`, `stage`, `download`, `ini
 | `POST /v1/tokens/ID/revoke` | Service admin. Bootstrap/recovery tokens have no automatic expiry. |
 | `POST /v1/repositories` | Admin: `name`, optional `clone_name`, `default_branch`, `object_format` (`sha1`/`sha256`), `quota_bytes`; idempotency key required. |
 | `GET /v1/repositories?after=ID&include_deleted=true` | Authorized metadata, at most 100 scanned records; follow `next_after` even if a filtered page is empty. |
+| `GET /v1/repositories?acting_user_id=UUID&after=ID` | Service admin only. Adds private activity for the mapped regular user's readable repositories. The cursor is optional. |
 | `GET /v1/repositories/ID` | Authorized metadata, lifecycle, admission barrier, quota/measurement, version, stable `clone_name` and `ssh_url`. |
 | `PATCH /v1/repositories/ID` | Admin role: optional `name`, `clone_name`, `default_branch`; service admin only for `quota_bytes`. Expected version required. Default-branch changes return an operation and block admissions until coordinated. |
 | `GET /v1/repositories/ID/memberships` | Repository/service admin. |
@@ -46,6 +47,8 @@ regular, private, and owned by the operator. `status`, `stage`, `download`, `ini
 | `POST /v1/repositories/ID/purge` | Service admin only: `confirm_name` equals the exact current display name; expected version and idempotency key required. Durable irreversible deletion. |
 | `POST /v1/repositories/ID/exports` | Repository/service admin; active or archived; returns operation. Rejected after purge. |
 | `GET /v1/exports/OP/content?offset=N` | Authorized download: JSON containing manifest, base64 data, `next_offset`, `eof`. Each chunk is at most 512 KiB; permission is checked each time. |
+| `POST /v1/url-imports` | Service admin; `source_url`, `name`, optional `clone_name`, `username`, `token`; idempotency key required. Creates a durable URL import, returns 202. Token is transient. Requires isolated worker configuration. |
+| `POST /v1/url-imports/OP/retry` | Service admin; optional fresh `username`, `token`; expected repository version and new idempotency key. Retries the same failed URL import, subject to current authority/purge fences. |
 | `POST /v1/uploads` | Admin/local CLI registration of an opaque `upload_id` and validated `manifest`; API never accepts a filesystem pathname or URL. |
 | `POST /v1/imports` | Admin: registered `upload_id`, optional `clone_name`, `quota_bytes`; imports into a new repository only. |
 | `GET /v1/operations/ID` | Authorized progress, status, bounded error code and artifact ID. |
@@ -205,6 +208,51 @@ Unsupported refs, incomplete history, oversized blobs and reachable LFS pointers
 fail validation. Source fetching, submodules and LFS data transfer are outside the
 service. No import can target an existing live repository.
 
+## Repository activity
+
+Only the authenticated management API supports the optional inventory actor.
+The service checks the same current membership, enabled status, denies and
+lifecycle rules as a PR read, including a final check after native Git reads.
+Other rows retain management metadata and omit `activity`.
+
+Each available `activity` contains `open_prs`, `last_pr_at` (last update of any
+PR or null), and `last_commit` (default branch subject, author name and
+committer timestamp, or null for a missing branch). Times are Unix seconds.
+The bounded page shares one comparison slot and a five-second deadline.
+On contention or a failed read, affected rows omit activity and the response
+sets `activity_error` to true. Never interpret missing activity as zero PRs.
+
+## Pull requests
+
+Use authenticated POST on `/v1/repositories/UUID/pulls/OP` with no query.
+Reads also use POST so the actor and branch names stay out of URLs. A trusted
+service-admin caller supplies `acting_user_id` in the JSON body from its
+authenticated session. Never accept it from form fields. See the
+[policy and recovery guide](pull-requests.md).
+
+| OP | Additional fields | Result |
+| --- | --- | --- |
+| list | state (open, closed or merged), optional before | items, next_before, role, writable, default_branch |
+| compare | source, optional target (defaults to repository default) | source, target, head, target_oid, base, status, changes, existing (open number or null) |
+| view | number, optional before | PR, comparison, events page, review, blocked (empty if eligible), role, writable, own |
+| create | source, target, head, target_oid, title, body | number, repository_id, head, version, existing flag |
+| edit | number, title, body | mutation receipt |
+| comment | number, body | mutation receipt |
+| close | number | mutation receipt |
+| reopen, approve, request_changes, merge | number, head, target_oid | mutation receipt, plus result commit for merge |
+
+Lists and conversations return 20 newest first. Pass the non-null next_before
+as before for the next page. Branches and titles are limited to 200 bytes,
+Markdown bodies to 8192. Treat all returned text as untrusted. Check
+`changes.unavailable` and `changes.more_commits`. Preserve literal patch text.
+Send the exact pair from compare or view. Mutations require Idempotency-Key
+and, except for create, a quoted If-Match with the PR version. Keys are scoped
+to the actor. Receipts remain until permanent purge. The same key with different
+input conflicts. A separate create for an open pair returns the existing number.
+A retry after a timeout must use the same payload, version and key. Re-read
+after 409 or 412 before asking for a new decision. A 404 includes denied access,
+429 indicates contention and 503 includes safety or storage failures.
+
 ## Essentials additions
 
 `GET /v1/operations?status=pending|running|completed|failed` filters before the
@@ -222,3 +270,13 @@ not a public management endpoint or an operator-token route. The daemon checks
 current permissions before/after native queries. See [bounds and rendering](status-and-browsing.md).
 Offline `backup create|verify|restore` operates independently of HTTP; see
 [archive contents and recovery](backup-recovery.md).
+
+## HTTPS URL import
+
+See [URL import](url-import.md) for the public-address/TLS/redirect policy,
+temporary credentials, worker deployment and retained-data semantics. A URL
+operation returns safe `source_url` metadata only to service admins. Never place
+source tokens in CLI `--json` arguments: use a private mode-0600 `--body-file`
+for operator requests and remove that operator-owned credential input when done.
+Browser forms send credentials only in the protected POST body. An accepted
+request is pending until its operation actually completes.

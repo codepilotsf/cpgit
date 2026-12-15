@@ -22,6 +22,7 @@ pub struct Config {
     pub web_uid: Option<u32>,
     pub web_gid: Option<u32>,
     pub web_mail_file: Option<PathBuf>,
+    pub fetch_socket: Option<PathBuf>,
     pub public_ssh_host: String,
     pub public_ssh_port: u16,
     pub development: bool,
@@ -63,6 +64,7 @@ impl Default for Config {
             web_uid: None,
             web_gid: None,
             web_mail_file: None,
+            fetch_socket: None,
             public_ssh_host: "git.example.com".into(),
             public_ssh_port: 22,
             development: false,
@@ -109,6 +111,15 @@ impl Config {
         Ok(value)
     }
     pub fn validate(&self) -> Result<()> {
+        if let Some(path) = &self.fetch_socket {
+            ensure!(
+                path.is_absolute()
+                    && !path
+                        .components()
+                        .any(|c| matches!(c, std::path::Component::ParentDir)),
+                "invalid fetch socket path"
+            );
+        }
         ensure!(
             self.web_uid.is_some() == self.web_gid.is_some(),
             "web UID and group must be configured together"

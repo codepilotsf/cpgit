@@ -5,6 +5,7 @@ Requires=gitsvc.service
 Wants=network-online.target
 
 [Service]
+Slice=gitsvc.slice
 Type=simple
 User=gitweb
 Group=gitweb

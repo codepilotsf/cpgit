@@ -123,6 +123,26 @@ impl Drop for ChildGroup {
 pub fn session(cfg: &Config, config_path: &Path, key: &str) -> Result<i32> {
     ensure!(crate::valid_id(key), "invalid key identity");
     let original = std::env::var("SSH_ORIGINAL_COMMAND").unwrap_or_default();
+    if original == "cpgit-pr" {
+        // The forced login fixes the identity. No remote command text or input
+        // supplies a key ID, management route, program name or command arguments.
+        unsafe {
+            libc::alarm(20);
+        }
+        let mut bytes = Vec::new();
+        std::io::stdin().take(32769).read_to_end(&mut bytes)?;
+        ensure!(bytes.len() <= 32768, "request too large");
+        let request: Value =
+            serde_json::from_slice(&bytes).map_err(|_| anyhow::anyhow!("invalid request"))?;
+        let (status, body) = api::session_client(
+            &cfg.socket("sessions"),
+            "/pull",
+            &json!({"key_id":key,"request":request}),
+            12,
+        )?;
+        println!("{}", json!({"status":status,"body":body}));
+        return Ok(if status == 200 { 0 } else { 1 });
+    }
     let Some(request) = parse_command(&original)? else {
         eprintln!("Authenticated Git service. Interactive shells are disabled.");
         return Ok(0);

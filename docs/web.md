@@ -10,6 +10,25 @@ and audit. Regular users see permitted repositories and manage their own persona
 SSH keys. Current repository admins manage those repositories. Every browser
 request checks current policy; navigation visibility is not authorization.
 
+The Repositories page defaults to **Active**, with explicit Archived and Deleted
+filters and no All option. Provisioning/error remain internal operational states;
+inspect their work in Status/Operations. Search and state apply to the
+current bounded page. Named Zjax actions update only the results/summary, preserve
+input focus, debounce typing by 200ms, and cancel/ignore stale responses. State
+changes apply immediately. Filter values remain in the URL and pagination; native
+GET submission works without JavaScript. Empty/invalid state queries normalize
+to Active. Zjax is vendored in the binary, loaded only on Repositories, and uses
+no inline handlers, unsafe-eval or external assets. Its upstream license is
+included by the package notice collector. The published installer preview remains
+unchanged until a new versioned artifact is separately authorized.
+
+Repository creation has one toolbar action, **New repository**. Its **Import
+from URL** path supports public/private HTTPS sources with a temporary token;
+bundle upload remains under **Import a bundle** for advanced transfer/recovery.
+See [URL import](url-import.md) for worker setup, limits and retries. The
+current binary migrates the database to [schema 7](pull-requests.md).
+The original public preview archive predates URL imports and pull requests.
+
 The interface uses email one-time codes and administrator-created accounts. There
 are no passwords, public signup or password reset flows. Configure an existing
 SMTP relay; this package does not create an email-provider account.
@@ -44,7 +63,7 @@ sudo python3 install.py --plan \
 ```
 
 The default is a read-only preflight. Review it, then use the same arguments with
-`--apply` to install files, four distinct OS accounts and systemd units and start
+`--apply` to install files, five distinct OS accounts and systemd units and start
 the installation. Failure retains state for inspection; the installer does not
 remove accounts or data or silently retry a partially installed host. The
 installer does not download dependencies, partition disks, mount volumes, edit

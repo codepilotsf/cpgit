@@ -8,6 +8,8 @@ use std::{
     os::unix::fs::{MetadataExt, PermissionsExt},
 };
 
+pub const SCHEMA_VERSION: i64 = 7;
+
 pub fn open(cfg: &Config) -> Result<Connection> {
     let path = cfg.data_root.join("control/service.sqlite3");
     if path.exists() {
@@ -42,7 +44,18 @@ pub fn open(cfg: &Config) -> Result<Connection> {
     let version: i64 = db.query_row("SELECT max(version) FROM schema_migrations", [], |r| {
         r.get(0)
     })?;
-    ensure!((1..=5).contains(&version), "unsupported schema version");
+    ensure!(
+        (1..=SCHEMA_VERSION).contains(&version),
+        "unsupported schema version"
+    );
+    // A pre-release PR build used version 5 without the deployed web schema.
+    // Refuse that incompatible layout before writing any migration records.
+    if version == 5 {
+        ensure!(
+            db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_accounts')", [], |r| r.get::<_, bool>(0))?,
+            "unsupported schema 5 layout"
+        );
+    }
     if version == 1 {
         let tx = db.transaction()?;
         tx.execute_batch(
@@ -139,6 +152,36 @@ pub fn open(cfg: &Config) -> Result<Connection> {
             json!({"schema_version":5}),
         )?;
         tx.execute("INSERT INTO schema_migrations VALUES(5,?)", [now()])?;
+        tx.commit()?;
+    }
+    if version <= 5 {
+        let tx = db.transaction()?;
+        tx.execute_batch("CREATE TABLE url_imports(operation_id TEXT PRIMARY KEY REFERENCES operations(id), repository_id TEXT NOT NULL REFERENCES repositories(id), source_url TEXT NOT NULL, actor TEXT NOT NULL REFERENCES users(id), actor_version INTEGER NOT NULL, upload_id TEXT REFERENCES uploads(id), created_at INTEGER NOT NULL);")?;
+        audit(
+            &tx,
+            "service",
+            "service.schema_migration",
+            "service",
+            "completed",
+            &id(),
+            json!({"schema_version":6}),
+        )?;
+        tx.execute("INSERT INTO schema_migrations VALUES(6,?)", [now()])?;
+        tx.commit()?;
+    }
+    if version < 7 {
+        let tx = db.transaction()?;
+        tx.execute_batch(include_str!("pulls.sql"))?;
+        audit(
+            &tx,
+            "service",
+            "service.schema_migration",
+            "service",
+            "completed",
+            &id(),
+            json!({"schema_version":7}),
+        )?;
+        tx.execute("INSERT INTO schema_migrations VALUES(7,?)", [now()])?;
         tx.commit()?;
     }
     Ok(db)

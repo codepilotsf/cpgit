@@ -70,6 +70,9 @@ fn failure(error: anyhow::Error, request: &str) -> Reply {
         "already_purged" => (409, "already_purged"),
         "conflict" => (409, "conflict"),
         "invalid_input" => (422, "invalid_input"),
+        "invalid_source_url" => (422, "invalid_source_url"),
+        "url_import_unavailable" => (503, "url_import_unavailable"),
+        "busy" => (429, "admission_limit"),
         "too_large" => (413, "too_large"),
         "rate_limited" => (429, "rate_limited"),
         "session admission limit" | "repository writer busy" => (429, "admission_limit"),
@@ -92,13 +95,17 @@ async fn handle(
     let path = req.uri().path().to_owned();
     let query = req.uri().query().unwrap_or("").to_owned();
     let headers = req.headers().clone();
-    let body =
-        match tokio::time::timeout(Duration::from_secs(5), to_bytes(req.into_body(), 16 << 20))
-            .await
-        {
-            Ok(Ok(b)) => b,
-            _ => return failure(anyhow::anyhow!("too_large"), &request).into_response(),
-        };
+    let limit = if path == "/pull" || path.contains("/pulls/") {
+        65536
+    } else {
+        16 << 20
+    };
+    let body = match tokio::time::timeout(Duration::from_secs(5), to_bytes(req.into_body(), limit))
+        .await
+    {
+        Ok(Ok(b)) => b,
+        _ => return failure(anyhow::anyhow!("too_large"), &request).into_response(),
+    };
     let input: Value = if body.is_empty() {
         json!({})
     } else {
@@ -119,6 +126,17 @@ async fn handle(
                 crate::ssh::pre_receive(&endpoint.shared, &input, peer.uid)?,
             ));
         }
+        if endpoint.kind == "sessions" && method == "POST" && path == "/pull" && query.is_empty() {
+            return crate::pulls::agent(&endpoint.shared, input, peer.uid, &request_copy);
+        }
+        if endpoint.kind == "management"
+            && path.starts_with("/v1/repositories/")
+            && path.contains("/pulls/")
+        {
+            ensure!(peer.uid == unsafe { libc::geteuid() }, "forbidden");
+            ensure!(method == "POST" && query.is_empty(), "not_found");
+            return crate::pulls::handle(&endpoint.shared, &path, &headers, input, &request_copy);
+        }
         let mut core = endpoint
             .shared
             .lock()
@@ -132,7 +150,7 @@ async fn handle(
         if endpoint.kind != "management" {
             return internal(&mut core, endpoint.kind, &method, &path, &input, peer);
         }
-        manage(
+        let mut reply = manage(
             &mut core,
             &method,
             &path,
@@ -140,7 +158,15 @@ async fn handle(
             &headers,
             input,
             &request_copy,
-        )
+        )?;
+        drop(core);
+        if method == "GET"
+            && path == "/v1/repositories"
+            && let Some(actor) = page(&query, "acting_user_id")
+        {
+            crate::pulls::inventory(&endpoint.shared, &headers, &actor, &mut reply.1)?;
+        }
+        Ok(reply)
     })
     .await;
     match result {
@@ -155,6 +181,7 @@ pub async fn serve(cfg: Config) -> Result<()> {
     crate::ssh::verify_hooks(&cfg)?;
     let shared = Arc::new(Mutex::new(Core::new(cfg.clone())?));
     crate::jobs::recover(&shared)?;
+    crate::pulls::recover(&shared)?;
     let mut handles = Vec::new();
     let (shutdown, rx) = tokio::sync::watch::channel(false);
     let kinds: Vec<_> = ["management", "lookup", "sessions", "web"]
@@ -257,7 +284,7 @@ fn admin(caller: &Caller) -> Result<()> {
     ensure!(caller.admin, "forbidden");
     Ok(())
 }
-fn etag(headers: &HeaderMap, version: i64) -> Result<()> {
+pub(crate) fn etag(headers: &HeaderMap, version: i64) -> Result<()> {
     let h = headers.get("if-match").context("etag_required")?.to_str()?;
     ensure!(h == format!("\"{version}\""), "stale_etag");
     Ok(())
@@ -306,6 +333,14 @@ pub(crate) fn manage_as(
     );
     let parts: Vec<_> = path.trim_matches('/').split('/').collect();
     ensure!(parts.first() == Some(&"v1"), "not_found");
+    if let ["v1", "repositories", repo, ..] = parts.as_slice()
+        && method != "GET"
+        && crate::pulls::pending(&core.db, repo)?
+    {
+        // Do not reveal an in-flight merge to unrelated management callers.
+        core.caller_access(caller, repo, true)?;
+        bail!("conflict");
+    }
     if method == "GET" {
         return read(core, caller, &parts, query);
     }
@@ -314,6 +349,8 @@ pub(crate) fn manage_as(
         parts.as_slice(),
         ["v1", "repositories"]
             | ["v1", "imports"]
+            | ["v1", "url-imports"]
+            | ["v1", "url-imports", _, "retry"]
             | [
                 "v1",
                 "repositories",
@@ -601,7 +638,18 @@ fn read(core: &mut Core, caller: &Caller, parts: &[&str], query: &str) -> Result
             } else {
                 admin(caller)?;
             }
-            json!({"id":operation,"kind":kind,"repository_id":repo_id,"phase":phase,"status":status,"error":error,"artifact":artifact})
+            let source = if kind == "url-import" && caller.admin {
+                core.db
+                    .query_row(
+                        "SELECT source_url FROM url_imports WHERE operation_id=?",
+                        [operation],
+                        |r| r.get::<_, String>(0),
+                    )
+                    .optional()?
+            } else {
+                None
+            };
+            json!({"id":operation,"kind":kind,"repository_id":repo_id,"phase":phase,"status":status,"error":error,"artifact":artifact,"source_url":source})
         }
         ["v1", "audit-events"] => {
             let repo = page(query, "repository_id");
@@ -654,6 +702,10 @@ fn mutate(
     request: &str,
 ) -> Result<Reply> {
     let fields: &[&str] = match (method, parts) {
+        ("POST", ["v1", "url-imports"]) => {
+            &["source_url", "name", "clone_name", "username", "token"]
+        }
+        ("POST", ["v1", "url-imports", _, "retry"]) => &["username", "token"],
         ("POST", ["v1", "users"]) => &["display_name", "email"],
         ("PATCH", ["v1", "users", _]) => &["display_name", "enabled", "service_admin", "email"],
         ("POST", ["v1", "users", _, "keys"]) => &["label", "public_key"],
@@ -1333,6 +1385,29 @@ fn mutate(
             )?;
             result = 202;
             json!({"operation_id":op})
+        }
+        ("POST", ["v1", "url-imports"]) => {
+            return crate::url_import::request(core, caller, body, None, request);
+        }
+        ("POST", ["v1", "url-imports", op, "retry"]) => {
+            let repo_id: String = core
+                .db
+                .query_row(
+                    "SELECT repository_id FROM url_imports WHERE operation_id=?",
+                    [op],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .context("not_found")?;
+            let repo = core.caller_access(caller, &repo_id, true)?;
+            etag(headers, repo.version)?;
+            return crate::url_import::request(
+                core,
+                caller,
+                body,
+                Some((op, repo.version)),
+                request,
+            );
         }
         ("POST", ["v1", "imports"]) => {
             result = 202;

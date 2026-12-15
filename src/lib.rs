@@ -4,11 +4,14 @@ pub mod api;
 pub mod backup;
 pub mod browse;
 pub mod config;
+pub mod fetch;
 pub mod git;
 pub mod jobs;
 pub mod policy;
+mod pulls;
 pub mod ssh;
 pub mod store;
+pub mod url_import;
 pub mod web;
 pub mod web_auth;
 

@@ -50,8 +50,12 @@ Excluded unless explicitly inventoried: OS/packages/binaries, DNS/firewall state
 remote storage credentials, other applications, logs outside data_root, external
 snapshots, and all changes after the backup. Keep the matching reviewed binary,
 installation package, inventory and recovery encryption key off-server too. The
-initial format requires the exact service version and schema 5; it does not
-perform upgrades/downgrades. A backup contains old secrets and revocation state:
+current format requires the exact service version and schema 7; it does not
+perform upgrades/downgrades. Schema 5 and 6 archives require the matching older binary
+for restore, followed by a separate upgrade. Stop the fetch socket and all
+activated fetch workers too; inventory their config/units and numeric identity.
+The data-root archive includes retained source-fetch data and its purge
+tombstones; temporary source credentials are never archived. A backup contains old secrets and revocation state:
 reapply all revocations/denies since its timestamp before reopening access.
 A later purge does not erase copies in older backups.
 
@@ -59,7 +63,8 @@ A later purge does not erase copies in older backups.
 
 1. Block **new Git logins** on both listeners without stopping administrative
    SSH. Drain operations while the daemon runs. Resolve pending/failed work as
-   appropriate; `pending` and `running` work must finish before backup. Failed
+   appropriate; `pending` and `running` work must finish before backup. Unfinished
+   pull merges must finish reconciliation on daemon restart before backup. Failed
    purge intents must also be resolved: a partially removed repository cannot pass restore fsck.
 2. Stop the web process, daemon, dedicated Git listener and **all Git workers**,
    including shared-port SSH session scopes. Use the host-specific runbook; do

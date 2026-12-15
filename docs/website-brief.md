@@ -28,11 +28,8 @@ proportions. Continue with the approved structure and new messaging.
 - Installation sequence: obtain the package, prepare configuration, run the
   read-only installer plan, deliberately apply it, open the GUI and verify email
   sign-in. Explain HTTPS versus reverse-proxy configuration in the guide.
-- Open publication facts: public source URL, downloadable release URL, production
-  domain and destination. Local previews can proceed without inventing these.
-  An unauthenticated request to the current GitLab source URL redirected to its
-  sign-in page on 15 November 2026. Do not describe that repository as a verified
-  publicly accessible source download or change visibility without authorization.
+- Link source and contributions to [GitHub](https://github.com/codepilotsf/cpgit).
+  Distinguish the installer preview from the current source.
 - Delivery: local, reviewable site and documented ItsyKit dev/status commands.
   Deployment, changing repository visibility and publishing a release need
   separate owner authorization. Existing activated Git service is untouched.

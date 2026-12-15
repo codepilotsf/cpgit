@@ -18,9 +18,9 @@ import uuid
 
 HERE=Path(__file__).resolve().parent
 ROOT=HERE if (HERE/'bin/gitsvc').exists() else HERE.parent
-ACCOUNTS=('gitctl','git','gitlookup','gitweb')
-GROUPS=('gitctl','gitdata','gitlookup','gitweb')
-TARGETS=('/etc/gitsvc','/usr/local/bin/gitsvc','/usr/local/libexec/gitsvc-login','/usr/local/libexec/gitsvc','/etc/systemd/system/gitsvc.service','/etc/systemd/system/gitsvc-ssh.service','/etc/systemd/system/gitsvc-web.service','/etc/systemd/system/gitsvc.service.d','/var/lib/gitsvc-web','/run/gitsvc')
+ACCOUNTS=('gitctl','git','gitlookup','gitweb','gitfetch')
+GROUPS=('gitctl','gitdata','gitlookup','gitweb','gitfetch')
+TARGETS=('/etc/gitsvc','/usr/local/bin/gitsvc','/usr/local/libexec/gitsvc-login','/usr/local/libexec/gitsvc','/etc/systemd/system/gitsvc.service','/etc/systemd/system/gitsvc-ssh.service','/etc/systemd/system/gitsvc-web.service','/etc/systemd/system/gitsvc.service.d','/var/lib/gitsvc-web','/run/gitsvc','/run/gitsvc-fetch','/var/lib/gitsvc-fetch','/usr/local/libexec/gitsvc-askpass','/etc/systemd/system/gitsvc-fetch.socket','/etc/systemd/system/gitsvc-fetch@.service','/etc/systemd/system/gitsvc.slice')
 
 
 def require(condition,message):
@@ -97,25 +97,25 @@ def install(args,binary,total):
     require(os.geteuid()==0,'--apply must run as root. --plan is read-only.')
     os.umask(0o077)
     for name in GROUPS:run('groupadd','--system',name)
-    for name,group,shell in [('gitctl','gitctl','/usr/sbin/nologin'),('git','gitdata','/usr/local/libexec/gitsvc-login'),('gitlookup','gitlookup','/usr/sbin/nologin'),('gitweb','gitweb','/usr/sbin/nologin')]:
+    for name,group,shell in [('gitctl','gitctl','/usr/sbin/nologin'),('git','gitdata','/usr/local/libexec/gitsvc-login'),('gitlookup','gitlookup','/usr/sbin/nologin'),('gitweb','gitweb','/usr/sbin/nologin'),('gitfetch','gitfetch','/usr/sbin/nologin')]:
         run('useradd','--system','--no-create-home','--home-dir','/nonexistent','--gid',group,'--shell',shell,name)
     run('usermod','--append','--groups','gitdata,gitlookup,gitweb','gitctl')
     # No usable password hash; public-key authentication remains the only method.
     run('usermod','--password','*','git')
-    daemon,worker,lookup,web=[pwd.getpwnam(n) for n in ACCOUNTS]
-    require(len({p.pw_uid for p in (daemon,worker,lookup,web)})==4,'Service UIDs are not distinct.')
+    daemon,worker,lookup,web,fetch=[pwd.getpwnam(n) for n in ACCOUNTS]
+    require(len({p.pw_uid for p in (daemon,worker,lookup,web,fetch)})==5,'Service UIDs are not distinct.')
     git_gid=grp.getgrnam('gitdata').gr_gid;lookup_gid=grp.getgrnam('gitlookup').gr_gid;web_gid=grp.getgrnam('gitweb').gr_gid
     executable=Path('/usr/local/bin/gitsvc');executable.parent.mkdir(parents=True,exist_ok=True)
     fd=os.open(executable,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o755)
     with os.fdopen(fd,'wb') as out,binary.open('rb') as source:shutil.copyfileobj(source,out);out.flush();os.fsync(out.fileno())
     os.chmod(executable,0o755);os.chown(executable,0,0)
-    Path('/usr/local/libexec').mkdir(exist_ok=True);Path('/usr/local/libexec/gitsvc-login').symlink_to(executable)
+    Path('/usr/local/libexec').mkdir(exist_ok=True);Path('/usr/local/libexec/gitsvc-login').symlink_to(executable);Path('/usr/local/libexec/gitsvc-askpass').symlink_to(executable)
     os.chown(args.data_root,daemon.pw_uid,git_gid);os.chmod(args.data_root,0o750)
     volume_id=str(uuid.uuid4());write(args.data_root/'.volume-id',volume_id+'\n',0o640,daemon.pw_uid,git_gid)
     config=(ROOT/'config/gitsvc.example.toml').read_text()
     changes={'data_root = "/var/lib/gitsvc"':'data_root = '+json.dumps(str(args.data_root)),'daemon_uid = 2000':f'daemon_uid = {daemon.pw_uid}','git_uid = 2001':f'git_uid = {worker.pw_uid}','lookup_uid = 2002':f'lookup_uid = {lookup.pw_uid}','git_gid = 2001':f'git_gid = {git_gid}','lookup_gid = 2002':f'lookup_gid = {lookup_gid}','public_ssh_host = "git.example.com"':'public_ssh_host = '+json.dumps(args.domain),'public_ssh_port = 22':f'public_ssh_port = {args.ssh_port}','storage_boundary_confirmed = false':'storage_boundary_confirmed = true','minimum_free_bytes = 5368709120':f'minimum_free_bytes = {min(5<<30,total//100*15)}'}
     for old,new in changes.items():require(old in config,'Configuration template changed: '+old);config=config.replace(old,new)
-    config+=f'\nvolume_id = "{volume_id}"\nweb_uid = {web.pw_uid}\nweb_gid = {web_gid}\nweb_mail_file = "/etc/gitsvc/mail.toml"\n'
+    config+=f'\nvolume_id = "{volume_id}"\nweb_uid = {web.pw_uid}\nweb_gid = {web_gid}\nweb_mail_file = "/etc/gitsvc/mail.toml"\nfetch_socket = "/run/gitsvc-fetch/fetch.sock"\n'
     Path('/etc/gitsvc').mkdir(mode=0o755);os.chmod('/etc/gitsvc',0o755)
     write('/etc/gitsvc/config.toml',config)
     write('/etc/gitsvc/mail.toml',args.mail_config.read_text(),0o600,daemon.pw_uid,daemon.pw_gid)
@@ -131,17 +131,21 @@ def install(args,binary,total):
     write('/etc/gitsvc/sshd_config',ssh_config)
     Path('/run/sshd').mkdir(mode=0o755,exist_ok=True)
     run('/usr/sbin/sshd','-t','-f','/etc/gitsvc/sshd_config')
-    for name in ('gitsvc.service','gitsvc-ssh.service','gitsvc-web.service'):
+    for name in ('gitsvc.service','gitsvc-ssh.service','gitsvc-web.service','gitsvc-fetch.socket','gitsvc-fetch@.service','gitsvc.slice'):
         text=(ROOT/'packaging/systemd'/name).read_text()
         # Only Git data paths change; the web certificate state directory remains separate.
-        text=text.replace('/var/lib/gitsvc\n',str(args.data_root)+'\n').replace('/var/lib/gitsvc ',str(args.data_root)+' ').replace('/var/lib/gitsvc/repos',str(args.data_root)+'/repos').replace('/var/lib/gitsvc/locks',str(args.data_root)+'/locks')
+        text=text.replace('/var/lib/gitsvc/source-fetch',str(args.data_root)+'/source-fetch').replace('/var/lib/gitsvc\n',str(args.data_root)+'\n').replace('/var/lib/gitsvc ',str(args.data_root)+' ').replace('/var/lib/gitsvc/repos',str(args.data_root)+'/repos').replace('/var/lib/gitsvc/locks',str(args.data_root)+'/locks')
         write('/etc/systemd/system/'+name,text)
     write('/etc/systemd/system/gitsvc.service.d/30-web-mail.conf',(ROOT/'packaging/systemd/gitsvc-web-mail.conf').read_text())
     bootstrap=json.loads(run('runuser','-u','gitctl','--',executable,'init','--admin-email',args.admin_email))
+    fetch_root=args.data_root/'source-fetch';fetch_root.mkdir(mode=0o700);os.chown(fetch_root,fetch.pw_uid,fetch.pw_gid)
+    Path('/var/lib/gitsvc-fetch').mkdir(mode=0o755)
+    fetch_config=(ROOT/'config/fetch.example.toml').read_text().replace('daemon_uid = 2000',f'daemon_uid = {daemon.pw_uid}').replace('worker_uid = 2004',f'worker_uid = {fetch.pw_uid}').replace('minimum_free_bytes = 5368709120',f'minimum_free_bytes = {min(5<<30,total//100*15)}')
+    write('/etc/gitsvc/fetch.toml',fetch_config,0o640,0,fetch.pw_gid)
     # Keep the recovery credential daemon-private. Never print it or put it in argv.
     write(args.data_root/'control/operator-token',bootstrap['token']+'\n',0o600,daemon.pw_uid,daemon.pw_gid)
-    run('systemd-analyze','verify','/etc/systemd/system/gitsvc.service','/etc/systemd/system/gitsvc-ssh.service','/etc/systemd/system/gitsvc-web.service')
-    run('systemctl','daemon-reload');run('systemctl','enable','--now','gitsvc.service','gitsvc-ssh.service','gitsvc-web.service')
+    run('systemd-analyze','verify','/etc/systemd/system/gitsvc.service','/etc/systemd/system/gitsvc-ssh.service','/etc/systemd/system/gitsvc-web.service','/etc/systemd/system/gitsvc-fetch.socket','/etc/systemd/system/gitsvc-fetch@.service','/etc/systemd/system/gitsvc.slice')
+    run('systemctl','daemon-reload');run('systemctl','enable','--now','gitsvc.service','gitsvc-ssh.service','gitsvc-web.service','gitsvc-fetch.socket')
     for _ in range(50):
         result=subprocess.run(['runuser','-u','gitctl','--',str(executable),'status','--token-file',str(args.data_root/'control/operator-token')],capture_output=True,text=True,timeout=15)
         if result.returncode==0:break
@@ -161,7 +165,7 @@ def main():
     args=parser.parse_args()
     try:
         binary,free,total=preflight(args)
-        print(f'Preflight passed: dedicated {total} byte volume, {free} bytes free; four new OS identities; '+args.mode+' web mode.')
+        print(f'Preflight passed: dedicated {total} byte volume, {free} bytes free; five new OS identities; '+args.mode+' web mode.')
         if args.apply:install(args,binary,total)
         else:print('Read-only plan complete. --apply installs files, OS identities and units on this host. No changes made.')
     except (RuntimeError,OSError,ValueError,subprocess.TimeoutExpired) as error:

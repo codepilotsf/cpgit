@@ -14,6 +14,13 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Commands {
+    /// One isolated socket-activated HTTPS fetch worker; no daemon credentials.
+    FetchWorker {
+        #[arg(long)]
+        fetch_config: PathBuf,
+        #[arg(long)]
+        listen: Option<PathBuf>,
+    },
     /// Offline full-instance recovery archives; stop daemon, web, SSH and workers first.
     Backup {
         #[command(subcommand)]
@@ -187,6 +194,9 @@ async fn run() -> Result<()> {
         .next()
         .and_then(|p| PathBuf::from(p).file_name().map(|s| s.to_owned()));
     let name = name.and_then(|n| n.into_string().ok()).unwrap_or_default();
+    if name == "gitsvc-askpass" {
+        return gitsvc::fetch::askpass();
+    }
     if name == "pre-receive" || name == "post-receive" {
         let cfg = Config::load(&PathBuf::from(
             std::env::var("GITSVC_CONFIG").context("missing fixed hook context")?,
@@ -206,6 +216,13 @@ async fn run() -> Result<()> {
         std::process::exit(code);
     }
     let cli = Cli::parse();
+    if let Commands::FetchWorker {
+        fetch_config,
+        listen,
+    } = &cli.command
+    {
+        return gitsvc::fetch::serve(fetch_config, listen.as_deref());
+    }
     if let Commands::Web { web_config } = &cli.command {
         return gitsvc::web::serve(web_config).await;
     }
@@ -253,6 +270,7 @@ async fn run() -> Result<()> {
         ),
         Commands::Serve => api::serve(cfg).await?,
         Commands::Web { .. } => unreachable!(),
+        Commands::FetchWorker { .. } => unreachable!(),
         Commands::InstallHooks => gitsvc::ssh::install_hooks(&cfg)?,
         Commands::Api {
             method,

@@ -1,0 +1,7 @@
+[Unit]
+Description=cpgit aggregate service resource boundary
+
+[Slice]
+MemoryMax=640M
+CPUQuota=100%
+TasksMax=256

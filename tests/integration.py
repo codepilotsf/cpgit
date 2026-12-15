@@ -250,6 +250,106 @@ LogLevel VERBOSE
         run(['git','ls-remote',f'ssh://{target}:{port}/unknown.git'],env=git_env(rpath),ok=False)
         run(['git','push','origin','HEAD:refs/heads/reader-denied'],cwd=work,env=git_env(rpath),ok=False)
         run(['git','ls-remote',url],env=git_env(opath),ok=False)
+        # An independent repository keeps the existing rename and quota
+        # scenarios intact. Neither actor has a service role.
+        example=s.provision('example')
+        reviewer,_,reviewer_path=s.identity('reviewer')
+        s.acl(example,[(writer,'writer'),(reviewer,'admin'),(reader,'reader')])
+        example_url=f'ssh://{target}:{port}/example.git'
+        topic='t3/add-skills'
+        checkout=root/'contributor'
+        run(['git','clone',work,checkout])
+        def contributor(*args):
+            return run(['git','-c','user.name=Contributor','-c','user.email=test@example.invalid',*args],
+                       cwd=checkout,env=git_env(wpath)).stdout.strip()
+        contributor('push',example_url,'main')
+        contributor('switch','-c',topic)
+        def revision(text):
+            (checkout/'skills.md').write_text(text+'\n')
+            contributor('add','skills.md')
+            contributor('commit','-m',text)
+            contributor('push',example_url,topic)
+            return contributor('rev-parse','HEAD')
+        def pull(action,actor,**kw):
+            data=kw.pop('body',{})
+            return s.request('POST',f'/v1/repositories/{example}/pulls/{action}',
+                             dict(acting_user_id=actor,**data),**kw)
+        first=revision('Add skills')
+        # Pin the disposable host and redirect this test-only alias into
+        # the unprivileged SSH fixture, whose login user is the test runner.
+        known=root/'known_hosts'
+        known.write_text('pr-fixture '+hostkey.with_suffix('.pub').read_text())
+        cfg=root/'client_config'
+        cfg.write_text(f"""Host git.example.test
+  HostKeyAlias pr-fixture
+  UserKnownHostsFile {known}
+  IdentitiesOnly yes
+  IdentityFile {wpath}
+  HostName 127.0.0.1
+""")
+        # Use the real unprivileged ssh login instead of the production git UID.
+        # Command-line flags win over OpenSSH config for port and user.
+        clientbin=root/'client-bin';clientbin.mkdir()
+        wrapper=clientbin/'ssh'
+        wrapper.write_text('#!/usr/bin/python3\nimport os,sys\na=sys.argv[1:]\n'
+            +f'a[a.index("-p")+1]="{port}"\na[-2]="{getpass.getuser()}@git.example.test"\n'
+            +'os.execv("/usr/bin/ssh",["ssh",*a])\n')
+        wrapper.chmod(0o700)
+        contributor('remote','add','example','git@git.example.test:example.git')
+        contributor('remote','add','uuid',f'ssh://git@git.example.test:2222/repos/{example}.git')
+        template='https://review.example.test/repos/{repo}/pulls/{number}'
+        agent_env={**env,'CPGIT_REVIEW_URL':template,'CPGIT_HOST':'git.example.test',
+                   'CPGIT_SSH_CONFIG':str(cfg),'PATH':str(clientbin)+':'+env['PATH']}
+        def agent(*args,remote='example'):
+            return json.loads(run([ROOT/'scripts/cpgit-pr','--remote',remote,*args],cwd=checkout,env=agent_env).stdout)
+        def raw(request,key=wpath):
+            proc=subprocess.run([*options,'-i',key,target,'cpgit-pr'],input=json.dumps(request),
+                                text=True,capture_output=True,timeout=15)
+            assert proc.returncode==1,(proc.returncode,proc.stderr)
+            return json.loads(proc.stdout)['status']
+        for forbidden in ['approve','request_changes','close','merge','purge','admit']:
+            assert raw(dict(route='example',op=forbidden,body={}))==403
+        assert raw(dict(route='example',op='view',body=dict(number=1,acting_user_id=reviewer)))==422
+        assert raw(dict(route='example',op='list',body=dict(state='open')),opath)==404
+        assert raw(dict(route='example',op='comment',body=dict(number=1,body='no'),version=1,idempotency_key='no'),rpath)==404
+        ssh(wpath,'cpgit-pr extra',ok=False)
+        comparison=agent('compare')
+        assert comparison['head']==first and comparison['target']=='main'
+        tips=dict(head=first,target_oid=comparison['target_oid'])
+        proposal=root/'proposal.json';proposal.write_text(json.dumps(comparison))
+        markdown=root/'proposal.md';markdown.write_text('## Tests\nGit fetch')
+        create=['create','--comparison',proposal,'--title','Add skills','--body-file',markdown,'--key','skills']
+        pr=agent(*create)
+        assert pr['number']==1 and pr['head']==first and pr['url']==template.format(repo=example,number=1)
+        assert agent('list',remote='uuid')['items'][0]['url']==pr['url']
+        assert raw(dict(route='example',op='edit',body=dict(number=1,title='forged',body=''),
+                        version=1,idempotency_key='no'),reviewer_path)==403
+        pull('request_changes',reviewer,body=dict(number=1,**tips),key='changes',version=1)
+        pull('comment',reviewer,body=dict(number=1,body='Please clarify'),key='comment',version=2)
+        second=revision('Explain the skills')
+        updated=agent('view','1')
+        assert updated['events']['items'][0]['body']=='Please clarify'
+        assert updated['events']['items'][1]['stale']
+        assert updated['comparison']['head']==second
+        assert agent('edit','1','--version','3','--title','Skills and notes','--body-file',markdown,'--key','edit')['version']==4
+        assert agent('comment','1','--version','4','--body-file',markdown,'--key','response')['version']==5
+        tips.update(head=second,number=1)
+        pull('approve',reviewer,body=tips,key='approve',version=5)
+        merged=pull('merge',reviewer,body=tips,key='merge',version=6)
+        assert merged['result']==second
+        assert pull('merge',reviewer,body=tips,key='merge',version=6)==merged
+        assert agent(*create)==pr
+        fresh=root/'fresh'
+        run(['git','init',fresh])
+        run(['git','fetch',example_url,'main'],cwd=fresh,env=git_env(rpath))
+        assert run(['git','rev-parse','FETCH_HEAD'],cwd=fresh).stdout.strip()==second
+        example_meta=s.request('GET','/v1/repositories/'+example)
+        s.request('PATCH','/v1/repositories/'+example,dict(clone_name='skills-demo'),version=example_meta['version'])
+        assert raw(dict(route='example',op='view',body=dict(number=1)))==404
+        assert agent('view','1',remote='uuid')['url']==pr['url']
+        contributor('remote','add','renamed','ssh://git@git.example.test/skills-demo.git')
+        assert agent('view','1',remote='renamed')['result']==second
+        print('PASS: example SSH pushes, refreshed review, explicit merge, lost responses and clean fetch',flush=True)
         # Rename the actual route without changing repository identity or grants.
         current=s.request('GET','/v1/repositories/'+repo)
         # A privileged bridge may delegate only to a current, enabled repo admin.
@@ -379,6 +479,10 @@ LogLevel VERBOSE
             revoked=s.request('POST',f'/v1/keys/{wkey}/revoke')
             assert revoked['enforcement']['new_access_blocked']
             assert revoked['enforcement']['outstanding_sessions']>=1
+            denied=subprocess.run([*options,'-i',wpath,'-S',master,target,'cpgit-pr'],
+                input=json.dumps(dict(route='skills-demo',op='view',body=dict(number=1))),
+                text=True,capture_output=True,timeout=10)
+            assert denied.returncode==1 and json.loads(denied.stdout)['status']==404
             blocked.communicate(timeout=10)
             assert blocked.returncode!=0
             run([*options,'-i',wpath,'-S',master,target,f"git-upload-pack '/repos/{repo}.git'"],ok=False)

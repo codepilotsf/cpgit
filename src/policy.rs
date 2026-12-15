@@ -32,6 +32,7 @@ pub struct Core {
     pub sessions: HashMap<String, Session>,
     pub shutting_down: bool,
     pub job_reservation: u64,
+    pub import_credentials: HashMap<String, crate::url_import::Credentials>,
 }
 impl Core {
     pub fn new(cfg: Config) -> Result<Self> {
@@ -42,6 +43,7 @@ impl Core {
             sessions: HashMap::new(),
             shutting_down: false,
             job_reservation: 0,
+            import_credentials: HashMap::new(),
         })
     }
     pub fn reserved(&self) -> u64 {
@@ -82,6 +84,10 @@ impl Core {
             "repository transition in progress"
         );
         if write {
+            ensure!(
+                !crate::pulls::pending(&self.db, repo_id)?,
+                "repository writer busy"
+            );
             ensure!(
                 repo.measured_bytes <= repo.quota_bytes,
                 "repository quota exceeded"
@@ -154,6 +160,20 @@ impl Core {
         }
         result
     }
+    pub(crate) fn resolve_route(&self, route: &str) -> Result<Option<String>> {
+        ensure!(crate::ssh::valid_route(route), "invalid_input");
+        Ok(if let Some(id) = route.strip_prefix("repos/") {
+            Some(id.to_owned())
+        } else {
+            self.db
+                .query_row(
+                    "SELECT repository_id FROM repository_routes WHERE name=? AND active=1",
+                    [route],
+                    |r| r.get::<_, String>(0),
+                )
+                .optional()?
+        })
+    }
     pub fn admit_route(
         &mut self,
         key: &str,
@@ -166,17 +186,7 @@ impl Core {
             crate::valid_id(key) && crate::ssh::valid_route(route),
             "invalid_input"
         );
-        let repo = if let Some(id) = route.strip_prefix("repos/") {
-            Some(id.to_owned())
-        } else {
-            self.db
-                .query_row(
-                    "SELECT repository_id FROM repository_routes WHERE name=? AND active=1",
-                    [route],
-                    |r| r.get::<_, String>(0),
-                )
-                .optional()?
-        };
+        let repo = self.resolve_route(route)?;
         if let Some(repo) = repo {
             self.admit(key, &repo, write, pid, source)
         } else {

@@ -274,7 +274,7 @@ Panels use white, a fine border, panel corners and (22px) padding. Detail labels
 
 ### Inputs and fields
 
-Use white fields, the Field Stroke border, field corners and (10px 12px) padding. Labels remain visible above fields. Supporting help follows the field; textareas resize vertically and begin at (115px) minimum height. Native selects and (18px) checkboxes preserve familiar browser behavior. Error feedback uses a labeled notice, with native required-field validation retained.
+Use white fields, the Field Stroke border, field corners and (10px 12px) padding. Labels remain visible above fields. Supporting help follows the field; textareas resize vertically and begin at (115px) minimum height. Native selects and (18px) checkboxes preserve familiar browser behavior. Repository search and state use aligned (42px) controls with labels above, a (16px) horizontal gap, and a stacked layout below (540px). Apply changes in place while preserving input focus; show request/empty/error feedback near the filters. Error feedback uses a labeled notice, with native required-field validation retained.
 
 ### Navigation
 

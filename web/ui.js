@@ -1,6 +1,7 @@
 'use strict';
-const copy = document.querySelector('[data-copy]');
-if (copy) copy.addEventListener('click', async () => {
+document.addEventListener('click', async event => {
+  const copy = event.target.closest('button[data-copy]');
+  if (!copy) return;
   try { await navigator.clipboard.writeText(document.querySelector('#clone-url').textContent); copy.textContent = 'Copied'; }
   catch { copy.textContent = 'Select and copy the URL'; }
 });
@@ -50,3 +51,51 @@ if (importForm) importForm.addEventListener('submit', async event => {
 if (document.querySelector('[data-operation-pending]')) setTimeout(() => location.reload(), 5000);
 
 if (matchMedia('(max-width:820px)').matches && new URLSearchParams(location.search).has('selected')) document.querySelector('#repository-summary')?.scrollIntoView();
+
+// Named Zjax actions keep filtering compatible with script-src 'self'.
+if (window.zjax && document.querySelector('#repository-filters')) {
+  zjax.transitions = false;
+  let pending;
+  let generation = 0;
+  zjax.actions.repositoryFilters = {
+    search($) {
+      if (!$.event.isComposing) return this.apply($);
+    },
+    async apply($) {
+      const form = $().closest('form');
+      const status = document.querySelector('#repository-filter-status');
+      const current = ++generation;
+      pending?.abort();
+      pending = new AbortController();
+      const url = new URL(form.action);
+      url.search = new URLSearchParams(new FormData(form)).toString();
+      if (!url.searchParams.get('after')) url.searchParams.delete('after');
+      document.querySelector('#repository-results').setAttribute('aria-busy', 'true');
+      status.textContent = 'Updating repositories…';
+      try {
+        const response = await fetch(url, { signal: pending.signal, cache: 'no-store' });
+        if (current !== generation) return;
+        if (new URL(response.url).pathname === '/login') {
+          location.assign(response.url);
+          return;
+        }
+        if (!response.ok) throw new Error('Repository request failed');
+        const html = await response.text();
+        if (current !== generation) return;
+        const results = new DOMParser().parseFromString(html, 'text/html').querySelector('#repository-results');
+        if (!results) throw new Error('Repository results unavailable');
+        document.querySelector('#repository-results').replaceWith(results);
+        zjax.parse(results);
+        history.replaceState(null, '', url);
+        const count = Number(results.dataset.count);
+        status.textContent = count + (count === 1 ? ' repository' : ' repositories') + ' on this page.';
+      } catch (error) {
+        if (current === generation && error.name !== 'AbortError') {
+          status.textContent = 'Could not update repositories. Try again or reload the page.';
+        }
+      } finally {
+        if (current === generation) document.querySelector('#repository-results').removeAttribute('aria-busy');
+      }
+    }
+  };
+}

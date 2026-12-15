@@ -68,6 +68,9 @@ def main():
         for name, text in notices:
             output.extend(['\n--- ' + name + ' ---\n', text, '\n'])
         output.append('\n')
+    output.extend(['\nZjax 3.1.2 (vendored browser asset)\n',
+                   'Source: https://github.com/codepilotsf/zjax\n',
+                   (Path(__file__).resolve().parents[1] / 'web/vendor/zjax.LICENSE').read_text(), '\n'])
     Path(sys.argv[1]).write_text(''.join(output), encoding='utf-8')
     print('Collected dependency notices for ' + str(len(packages)) + ' packages.')
 

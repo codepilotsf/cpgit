@@ -9,36 +9,38 @@ separate service administration, archive/soft-delete/restore, an explicit
 service-admin permanent purge, an audit log, storage admission checks, and portable
 Git bundles. An optional standalone management GUI uses email one-time codes,
 with a separate unprivileged Rust web process and daemon-owned authorization.
-The essentials add offline full-instance recovery and read-only repository
-browsing. There is no backup scheduler, deploy-key system, CI runner, branch
-protection, web editing or LFS service.
+You can [import a repository over HTTPS](docs/url-import.md), browse files and
+commits, and [back up or restore an instance](docs/backup-recovery.md).
+[Pull requests](docs/pull-requests.md) support comments, reviews and explicit
+fast-forward merges through the API and [checkout CLI](docs/agent.md). Direct
+Git pushes remain subject to repository permissions. Review does not enforce
+branch protection.
 
-Website: https://cpgit.codepilot.com · [Documentation](https://cpgit.codepilot.com/docs)
-· [Public source](https://github.com/codepilotsf/cpgit). The downloadable 0.1.0
-preview predates the essentials update; build the current source for those additions.
+**[GitHub](https://github.com/codepilotsf/cpgit) is the home of CP Git.**
+Use this repository for development, [issues](https://github.com/codepilotsf/cpgit/issues)
+and [contributions](https://github.com/codepilotsf/cpgit/pulls).
+The [website](https://cpgit.codepilot.com) and [documentation](https://cpgit.codepilot.com/docs)
+also describe the older 0.1.0 preview. Build from source for current features.
 
 ## Browser management
 
-The GUI manages repositories, users, SSH keys, permissions, lifecycle, bundles,
-audit and storage without CP Hub. It supports automatic HTTPS on ports 80/443
-or a configured loopback HTTP port behind an existing HTTPS reverse proxy.
+The GUI manages repositories, users, SSH keys, permissions, lifecycle, HTTPS URL
+imports, bundles, audit and storage without CP Hub. It supports automatic HTTPS
+on ports 80/443 or a loopback HTTP port behind an HTTPS reverse proxy.
 Regular users see their permitted repositories; repository and service admins
 receive the corresponding management controls.
 
 Build an installation archive with `bash scripts/package`. The fresh Linux/systemd
-installer checks a dedicated data filesystem and creates four separate service
+installer checks a dedicated data filesystem and creates five separate service
 identities. It refuses existing installations; adding the GUI to an activated
 service is a separately reviewed upgrade. Configure an existing SMTP relay and
 enroll the administrator email, then sign in with an emailed code. See the
 [browser installation and security guide](docs/web.md) for both modes, existing
 identity enrollment, package contents and target acceptance checks.
 
-The essentials GUI is deployed at https://git.codepilot.com with verified trusted
-HTTPS, SMTP delivery, separate web-identity isolation and encrypted off-server
-offline restoration. The complete authenticated public browser journey,
-independent certificate renewal, public replacement-host boot/cutover and recurring
-backup/retention setup remain unverified. This existing-service upgrade does not
-establish fresh-host installer acceptance. See the [current deployment summary](https://cpgit.codepilot.com/docs#verified-deployment).
+The current source uses schema 7. Before upgrading an existing installation,
+read the [upgrade guidance](docs/pull-requests.md) and [recovery runbook](docs/backup-recovery.md).
+Keep the matching binary for older backups.
 
 ## Build and verify
 
@@ -50,6 +52,8 @@ ItsyKit, a real GUI preview and a short installation guide. Its local preview
 and package preparation commands do not deploy the site or publish a release.
 
 ```sh
+git clone https://github.com/codepilotsf/cpgit.git
+cd cpgit
 mise install
 mise exec -- cargo build --locked --release
 mise exec -- bash scripts/check
@@ -103,9 +107,7 @@ its previous named address; changing only the display name keeps the URL. Intern
 storage still uses immutable UUIDs, and existing `/repos/UUID.git` URLs continue to work. Port 22 is omitted;
 other configured ports remain explicit. The
 [shared SSH configuration](docs/operations.md#shared-ssh-on-port-22) serves Git
-and administration on port 22. The owner-authorized
-[live upgrade](docs/deployments/2026-11-04-friendly-urls.md) verified the three
-active named routes and retained the port-2222 listener for existing UUID URLs.
+and administration on port 22.
 
 Archive preserves reads and blocks writes. Soft delete blocks all Git access while
 retaining storage and the route. Restore returns to archived. Current keys,
@@ -125,29 +127,12 @@ symlinks, and keeps only the UUID/name/route tombstones plus audit and replay
 records. A purged repository cannot be restored, exported, or reached over SSH;
 its clone names remain reserved forever. See the [API contract](docs/api.md#permanent-purge).
 
-## Status
+## Contributing
 
-The standalone implementation and disposable checks pass locally. A separate
-loopback rehearsal on `git.codepilot.com` passed the real OS-account and resource
-boundaries and a 406 MB active-source import/clone/export on 1 GiB RAM. The owner
-then authorized public Git SSH at `git.codepilot.com:2222`, now externally verified
-and enabled at boot. The owner's personal key is enrolled and signed external
-SSH login is verified. The initial `cpgit` copy passed external clone/push/export
-with the owner's repository-admin access. During early development, this project's
-development home remains GitLab. Ongoing CP Git testing uses a separate
-[Gestalt Haus test checkout](docs/deployments/2026-11-03-gestalt-haus-test.md)
-with verified clone, push/pull and export.
-The existing CP Git copy is retained as a verified snapshot without automatic
-synchronization. See the [live repository record](docs/deployments/2026-11-03-cpgit-import.md),
-[target report](docs/rehearsals/2026-11-03-droplet.md),
-[activation record](docs/deployments/2026-11-03-public-activation.md) and
-[personal access record](docs/deployments/2026-11-03-personal-key.md).
-
-CodePilot Hub now displays the named URLs and lets its owner and current
-repository admins edit repository names and clone names. Hub delegates to the
-private management bridge; the service rechecks a repository admin's current
-authority inside the mutation transaction. See the
-[deployment record](docs/deployments/2026-11-04-friendly-urls.md) for live evidence.
+Start a branch from `main`, add tests for the behavior you change, and run
+`mise exec -- bash scripts/check` before opening a GitHub pull request.
+Use disposable repositories, credentials and identities. Keep production
+settings, logs and recovery material out of issues and pull requests.
 
 The supplied [build plan](git-service-build-plan.md) is preserved unchanged.
 [Findings](docs/findings.md), [security boundaries](docs/security.md), and

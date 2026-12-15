@@ -1,12 +1,7 @@
 # Operator runbooks
 
-These are operator instructions. The authorized loopback installation on
-`git.codepilot.com` is recorded in [the rehearsal report](rehearsals/2026-11-03-droplet.md).
-The subsequent owner-authorized public listener is recorded in
-[the activation record](deployments/2026-11-03-public-activation.md).
-The subsequent named-URL, shared port-22 and Hub deployment is recorded in
-[the upgrade record](deployments/2026-11-04-friendly-urls.md).
-Production/client-remote migration is still a separate step.
+Use disposable repositories for rehearsals and keep deployment records outside
+the public source tree.
 
 ## Installation and bootstrap
 
@@ -55,9 +50,8 @@ supported when browser management is not configured.
    port-2222 listener, also install the dedicated
    [SSH unit](../packaging/systemd/gitsvc-ssh.service), adapting both to the
    host. The templates propose 512 MiB daemon and 1536 MiB SSH-worker cgroup limits;
-   these are ceilings, not reserved RAM or minimum host requirements. The tested
-   1 GiB profile uses a shared 640 MiB cgroup and smaller child ceilings, as recorded
-   in the target report. Both
+   these are ceilings, not reserved RAM or minimum host requirements. Size the
+   aggregate and per-service ceilings for your host and workload. Both
    units kill their complete cgroups when stopped. For shared port 22, follow
    the section below to retain separate account policy and worker limits.
 9. For the dedicated listener, provision persistent root-only SSH host keys in `ssh-host-keys/` without
@@ -86,11 +80,8 @@ shared-repository configuration and worker umask. Host keys persist across upgra
 
 ## Shared SSH on port 22
 
-The owner selected a shared OpenSSH listener for Git and administration. The
-[Git account rules](../packaging/sshd_git.conf) apply only to `git`. The live
-droplet now uses this arrangement, with the old port-2222 listener retained for
-existing remotes. The deployment record describes its host-specific PAM and
-resource configuration; the generic rules alone do not establish those limits.
+The [Git account rules](../packaging/sshd_git.conf) apply only to `git`.
+Verify session isolation and resource limits separately on each host.
 
 Before deployment, inspect the host's complete effective SSH configuration and
 PAM/session setup. Append the rules at the **end** of the host configuration;
@@ -114,7 +105,7 @@ a bounded session cgroup for the Git UID with memory/CPU/PID limits, writable
 paths and complete worker termination. On a host using `pam_systemd`, inspect
 actual Git-session membership before relying on a `user-UID.slice` limit; merely
 writing a drop-in does not prove SSH workers enter it. Preserve a combined budget
-with the daemon (the current droplet's tested ceiling is 640 MiB), and recheck
+with the daemon, and recheck
 cross-account filesystem/socket boundaries. Offline recovery must block new Git
 logins and stop **all** Git workers from both listeners; stopping only the old
 dedicated unit is insufficient. Do not stop administrative SSH for Git recovery.
@@ -130,33 +121,10 @@ No DNS or existing remote changes are required to support the new URLs.
 Target acceptance requires real external personal-key clone/push on port 22,
 reader/nonmember denial, no shell/PTY/SFTP/forwarding, preserved admin access,
 current-policy revocation and lifecycle behavior, worker resource/termination
-boundaries, restart persistence, and the old port-2222 URLs. Use the selected
-Gestalt Haus test repository for writes; retain the cpgit snapshot. Keep original
+boundaries, restart persistence, and the old port-2222 URLs. Use a disposable
+repository for test writes. Keep original
 configurations for rollback and preserve policy, host keys and repository bytes.
 Never run the disposable rehearsal installer or failure tests on the live service.
-
-### Current droplet session boundary
-
-The deployed Git UID is 994. The Git-only Match block selects
-`PAMServiceName cpgit-sshd`. `/etc/pam.d/cpgit-sshd` preserves the host SSH PAM
-stack but includes `cpgit-session` instead of `common-session`. That session copy
-uses `session required pam_systemd.so class=background`, so a system-account Git
-login must enter a logind session scope. Root and bridge PAM selection is unchanged.
-
-The persistent `user-994.slice` caps the combined daemon, legacy listener and
-shared-listener workers at 640 MiB, one CPU and 256 tasks. Both Git units select
-that slice in `60-shared-git.conf` service drop-ins and retain their smaller child
-limits. Git lingering and `StopWhenUnneeded=no` keep logout from stopping the
-daemon siblings. The slice's `90-cpgit-limits.conf` drop-in explicitly sets
-`TasksMax=256`: this distribution's generic `user-.slice.d/10-defaults.conf`
-otherwise overrides the value in the main slice unit. Inspect the effective
-drop-ins and actual `memory.max`, `pids.max` and `cpu.max` after changes.
-
-A real upload-pack worker was observed under
-`/user.slice/user-994.slice/session-364.scope` with those parent ceilings, and
-readiness survived logout. These paths and IDs describe this host; inspect actual
-identities and PAM behavior before applying the arrangement elsewhere. No live
-OOM/failure injection or reboot was performed during this upgrade.
 
 ## Friendly-route upgrade
 

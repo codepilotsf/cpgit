@@ -3,3 +3,12 @@
 .markdown{max-width:75ch;overflow-wrap:anywhere}.markdown pre,.source{overflow:auto;max-width:100%;font:13px/1.6 ui-monospace,monospace}.markdown pre{background:var(--rail);padding:18px;border-radius:6px}.markdown h1{font-size:25px}.markdown h1,.markdown h2,.markdown h3{margin-top:24px}.markdown blockquote{margin-inline:0;padding-inline:18px;border-inline-start:1px solid var(--line);color:var(--muted)}.markdown table{display:block;overflow:auto}
 
 .status-details{max-width:660px}
+
+/* Aligned repository controls; keep the search input in place during updates. */
+.repository-filters{display:grid;grid-template-columns:minmax(0,420px) minmax(150px,190px);align-items:end;gap:16px;margin:0 0 8px}
+.repository-filters label{display:grid;gap:7px;font-size:13px;font-weight:550;color:var(--muted);min-width:0}
+.repository-filters input,.repository-filters select{width:100%;height:42px;min-width:0}
+#repository-filter-status{min-height:20px;margin:0 0 18px}
+@media(max-width:540px){.repository-filters{grid-template-columns:minmax(0,1fr);gap:12px}}
+
+.url-import-form>.help{margin:-10px 0 0}.import-credentials{min-width:0;margin:8px 0;padding:18px 0 0;border:0;border-top:1px solid var(--line)}.import-credentials summary{font-size:15px;font-weight:650;cursor:pointer}.credential-fields{display:grid;gap:18px;margin-top:18px}.import-credentials .help{margin:0;max-width:70ch}.wrap{overflow-wrap:anywhere}

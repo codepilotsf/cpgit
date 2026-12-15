@@ -1,13 +1,13 @@
 # Verification record
 
-The latest owner-authorized target upgrade is recorded in
-[the 4 November deployment report](deployments/2026-11-04-friendly-urls.md).
-Preparation-only statements below describe the earlier candidates.
+Run `mise exec -- bash scripts/check` from the project root. Use a disposable
+Linux environment that allows unprivileged user and mount namespaces. The
+historical results below cover individual candidates. Keep deployment receipts
+and real account or host details outside the repository.
 
 Local runs: 2–3 November 2026, Ubuntu 26.04.1 x86_64, Rust 1.99.1, Git 2.53.0,
 OpenSSH 10.2p1, bundled SQLite 3.54.1. All data/keys/tokens used by checks are
-disposable. Local tests do not alter production state. The separately authorized droplet
-rehearsal is recorded in [the target report](rehearsals/2026-11-03-droplet.md).
+disposable. Local tests do not alter production state.
 
 ## Passed
 
@@ -57,48 +57,6 @@ build, source preflight, listener configuration, real Git/SSH and bounded-filesy
 `mise exec -- cargo audit` separately to refresh advisory evidence. Rust was
 installed through mise on this host; a shell may need `mise exec` because Cargo's
 directory is not otherwise in PATH.
-
-## Droplet verification and remaining scope
-
-The separate-UID login chain, socket permissions/peer credentials, hard data
-filesystem, real EDQUOT/ENOSPC, contained cgroup OOM, host-key persistence and
-clean remount checks have now passed on `git.codepilot.com`. The selected active
-`sean-schertell/codepilot-website` source passed import, fresh SSH clone, native
-integrity checking and export with exact supported-ref parity on 1 GiB RAM.
-See [the detailed record](rehearsals/2026-11-03-droplet.md) and its raw metrics.
-
-The owner excluded `codepilot/zia-mapper`; it must not be reintroduced into the
-rehearsal or migration scope. The previous inventory's large-object claim proved
-incorrect for that excluded project. Source preparation now measures reachable
-object sizes before creating/sending an artifact.
-
-Public port 2222 was subsequently authorized, enabled at boot, and verified from
-outside the droplet, including host-identity parity and unauthenticated access
-denial. See [the activation record](deployments/2026-11-03-public-activation.md).
-The owner-approved personal key subsequently passed signed external SSH login,
-restricted-command/root-login rejection and denial of ungranted repository access;
-see [the enrollment record](deployments/2026-11-03-personal-key.md). The owner-approved
-live `cpgit` copy then passed external clone, exact two-branch parity, default-branch
-and integrity checks, a new commit pushed/deleted on a disposable branch, confirmed
-ref-update audit and a verified self-contained export. See
-[the live import record](deployments/2026-11-03-cpgit-import.md).
-Other imports, primary cutover and client-remote changes remain pending.
-
-The selected ongoing Gestalt Haus test copy is also ready. After publishing its
-seven original local commits, one documentation fix and a concurrent skill update,
-original Kirin/GitLab main and CP Git/test-checkout main match `db221df`. Personal-key
-clone, ordinary push/pull, disposable ref creation/deletion, native integrity,
-confirmed ref-update audit and the final self-contained export all pass. Original
-checkout remotes are preserved. See [the test record](deployments/2026-11-03-gestalt-haus-test.md).
-
-No complete
-all-project migration report or nonempty SHA-256 target rehearsal has been
-delivered. The approved source for this rehearsal was only codepilot-website.
-Local tests continue to cover empty SHA-256 portability and ordinary SHA-1 history.
-
-All final local checks pass. The stock deployment template still deliberately
-requires an operator-confirmed storage boundary and real volume identity. The
-rehearsal installer fills those only after inspecting its verified filesystem.
 
 ## Friendly clone URLs and shared SSH preparation
 
@@ -157,38 +115,6 @@ Git-only Match rules against the actual target configuration passes and preserve
 every effective root and cpgit-bridge setting. This is configuration evidence,
 not deployment or shared-worker-cgroup acceptance.
 
-## Live named URLs and Hub deployment, 4 November 2026
-
-The owner subsequently authorized deployment. The Git binary/bridge and Hub are
-now deployed; schema 3 assigns readable URLs to all three active repositories.
-External port-22 named reads and legacy port-2222 UUID reads return the original
-refs for each. A fresh Gestalt Haus clone, strict native integrity check and a
-disposable branch push/deletion pass with actual confirmed ref-update audits.
-Final direct ref maps match the pre-upgrade maps, including the retained cpgit
-snapshot. No existing checkout remote was changed.
-
-The deployed Hub container's real bridge inventory contains the canonical URLs.
-Its repository editor successfully renamed Gestalt Haus to a temporary named
-route; external SSH accepted it and rejected the previous name. A second editor
-request restored `gestalt-haus-test`, after which that address worked and the
-temporary name was retired. Both edits used fresh versions and generated
-completed repository-update audits. The metadata migration is present, and the
-new release passes public HTTPS `/up`. No production login/OTP was created for
-browser testing; browser coverage is the local authenticated journey recorded in
-the deployment report.
-
-Fresh Git-host administrative SSH works. Native SSH config validation and full
-effective root/bridge policy comparison pass. Shared-listener command, PTY,
-SFTP, forwarding and unenrolled-key denials pass. A real Git worker enters the
-bounded UID session scope, the parent memory/CPU/task ceilings are observed,
-logout preserves daemon readiness, and filesystem separation checks pass.
-Units are active/enabled with persistent configuration. A reboot, live resource
-exhaustion/failure injection and new live reader/revocation/lifecycle scenarios
-were not performed. Those permission/lifecycle cases remain covered by the final
-disposable integration suite; earlier dedicated-listener target evidence is
-separate. See the [deployment report](deployments/2026-11-04-friendly-urls.md)
-and its machine-readable evidence for exact versions, limits and audit IDs.
-
 ## Permanent repository purge, 13 November 2026
 
 Schema 4 adds the `purged` lifecycle and `purged_at` tombstone via a foreign-key
@@ -234,6 +160,24 @@ worker did not independently re-run that container substitute. Dependencies are
 unchanged, so the previous `cargo audit` evidence is retained. No target host,
 production data, service, listener or remote was touched.
 
+## Pull request fixtures
+
+The rootless OpenSSH integration uses a disposable example repository,
+an enrolled contributor, an independent reviewer and separate reader. It
+runs the actual checkout CLI, the management socket and native Git, including
+a fresh fetch. A test-only SSH launcher maps the fixture alias, Git login
+and port to the unprivileged loopback user and temporary listener.
+`python3 tests/pulls.py` additionally exercises SHA-256, policy, concurrent
+creates and merges, abnormal refs and storage outcomes. It seeds rewritten
+histories directly in disposable bare repositories. It forces the final SQL
+audit to fail after a real ref update and restarts to recover. Neither test
+contacts a deployed review client or establishes target-host readiness.
+
+Before rollout, test shared UID/group permissions and reflogs, storage
+limits, packaged restricted login, timeouts, independent client/bridge
+versions, browser authorization and link resolution on an isolated rehearsal
+host. The canonical storage test still requires a host allowing unprivileged
+user and mount namespaces.
 
 ## Standalone browser management candidate, 15 November 2026
 
@@ -281,31 +225,7 @@ blocks scroll locally. Fresh browser resource entries contain no external hosts.
 The canonical `mise exec -- bash scripts/check` also passes; dependencies are
 unchanged from the refreshed advisory audit recorded above.
 
-The current GitLab source URL redirects anonymous visitors to sign-in. The site
-states that limitation; repository visibility and public release hosting are
-pending owner direction. No site, release, DNS, active Git service or production
-credential was changed. Actual fresh-host installer/SMTP/HTTPS acceptance remains
-separate from this public website's local checks.
-
-## Public website activation, 15 November 2026
-
-The owner subsequently authorized the website at https://cpgit.codepilot.com and
-its labeled Linux x86-64 installer preview. Native ItsyKit deployment activated
-commit `087ca49` with a trusted HTTPS certificate. Public pages, canonical/SEO
-metadata, download/checksum/range requests, private-path denial and browser
-navigation/copying pass. All 35 previous host routes and policies were preserved;
-all 36 registered hostname readiness probes pass. No Git-service upgrade or
-source visibility change was made. See [the deployment report](deployments/2026-11-15-public-website.md)
-for the artifact hash, local check retry, operational evidence and remaining
-fresh-host installer/SMTP/service-HTTPS acceptance.
-
 ## Lightweight essentials, 15 November 2026
-
-The essentials branch integrates the committed standalone console at `9f08ed8`
-from `t3/server-gui-direction`; its separate unfinished website is untouched.
-No live target, production credentials, DNS, client remotes, release or deployment
-was changed. The GitLab origin/upstream remains unchanged; the CP Git snapshot
-was not pushed.
 
 Current local tools: Rust 1.99.1, Git 2.53.0, OpenSSH 10.2p1 Ubuntu-2ubuntu3.8,
 bundled SQLite 3.54.1. The final candidate's `mise exec -- bash scripts/check`
@@ -354,7 +274,7 @@ accepted export remains pending while an impossible configured free-space floor
 parks it; status exposes the low-capacity warning and ready=false, then the job
 completes after capacity policy is restored. No 202/replay is labeled completion.
 
-T3 collaborative browser review used the existing approved design at 1440px,
+Browser review used the existing approved design at 1440px,
 390px and the user's original 1280px width. Six complete PNGs and the independent
 Impeccable `ship` review are under `.impeccable/review/essentials/`. The malicious
 README produced no active script/image/iframe and did not set its attack variable;
@@ -373,16 +293,34 @@ The [security review](essentials-review.md) and [recovery runbook](backup-recove
 record procedures and boundaries. No production acceptance is inferred from these
 rootless and loopback checks.
 
-## Public documentation and source publication, 15 November 2026
+## Repository filter refinement, 15 November 2026
 
-The owner authorized the simplified sticky translucent header, full ItsyKit-style
-docs and public source at codepilotsf/cpgit. Reviewed essentials `79f053a` was
-integrated through `6bbb147`; website implementation `8daa70b` was published to GitHub
-and activated at https://cpgit.codepilot.com/docs. GitLab origin was preserved.
-Full scripts/check and refreshed cargo audit pass; all 15 pages pass responsive
-checks at 390/768/1440px and public HTTP/anchor/canonical/sitemap checks. Header
-stacking, mobile disclosure, contained code scrolling and actual copying pass.
-Independent review/documentation is complete. The public package bytes remain
-unchanged and feature availability is explicit. The Git host was not contacted.
-See [the publication report](deployments/2026-11-15-public-docs.md) for exact
-commits, activation, shared-host preservation and remaining acceptance boundaries.
+The Repositories toolbar defaults to Active. Local browser checks covered
+live filtering, keyboard focus, stale responses, error recovery, pagination,
+clipboard handling and session expiration across desktop and mobile layouts.
+
+## HTTPS URL import
+
+Disposable HTTPS Git fixtures exercise public and token-authenticated fetches,
+branch and tag parity, empty sources, retries, admin revocation, redirect and
+address restrictions, credential redaction, and cleanup after permanent purge.
+The browser tests submit the private-source form, reject CSRF and retry with
+a fresh token. The schema 6 migration test checks rollback on audit failure.
+
+## Pull requests and repository activity
+
+Tests cover schema 7 migration failures and restarts, preserved session
+revocations and imports, and rejection of the incompatible experimental
+schema 5. Full-instance restore retains reviews and operation receipts.
+An unfinished merge blocks backup until reconciliation.
+
+The inventory tests check that only authorized members see repository activity.
+They cover disabled users, denied repositories, missing tips
+and older commits whose author or subject contains invalid UTF-8.
+
+## Acceptance limits
+
+Local checks use temporary identities, storage and loopback listeners.
+They do not verify a fresh systemd installation, separate production service
+accounts, TLS renewal or deployment on a particular host. Test those boundaries
+separately on an isolated installation before exposing a service.

@@ -52,24 +52,10 @@ no administrator email is configured.
 
 ## Publication and deployment
 
-The owner authorized the website and its clearly labeled installer preview at
-https://cpgit.codepilot.com. The current branch has a saved HTTPS destination on
-the existing ItsyKit host; no Git-service or server upgrade is part of this
-website rollout. Use `itsy status` to inspect the configured branch and target.
-`itsy deploy` requires clean committed source and publishes only that snapshot.
+The site and service share [one GitHub repository](https://github.com/codepilotsf/cpgit).
+The header uses the GitHub mark from ItsyKit’s existing
+MIT-licensed navigation. Keep the 0.1.0 installer labeled as a preview.
+Verify fresh-host installation independently before making support claims.
 
-The initial activation and public verification are recorded in
-[the deployment report](../docs/deployments/2026-11-15-public-website.md).
-
-The owner authorized public source at `github.com/codepilotsf/cpgit`; the checkout
-retains its GitLab origin. The header uses the GitHub mark from ItsyKit’s existing
-MIT-licensed navigation. The original artifact is unchanged while source includes
-the essentials update. Preserve the preview labels: fresh-host installer acceptance
-remains pending. The owner reported the newer service live at git.codepilot.com
-with verified HTTPS, SMTP delivery, web-identity isolation and encrypted off-server
-restoration. Full authenticated public browser sign-in, independent certificate
-renewal, replacement-host boot/cutover and recurring backups/retention remain
-unverified. The website's certificate is separate from the Git service's evidence.
-
-Future deployments and releases require authorization. Do not use the activated
-Git server for disposable installer tests.
+Building the website locally does not publish a release. Use disposable
+environments for all installation tests.

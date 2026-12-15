@@ -18,7 +18,7 @@ use std::{
 
 const MAGIC: &[u8; 8] = b"CPGBACK1";
 const MAX_MANIFEST: u64 = 64 << 20;
-const SCHEMA: i64 = 5;
+const SCHEMA: i64 = store::SCHEMA_VERSION;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -205,6 +205,12 @@ pub fn create(
     let _owner = cfg.ownership_lock()?;
     cfg.verify_volume()?;
     let db = database(&cfg.data_root.join("control/service.sqlite3"))?;
+    let merging: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pull_receipts WHERE response IS NULL)",
+        [],
+        |r| r.get(0),
+    )?;
+    ensure!(!merging, "reconcile unfinished pull merges before backup");
     let pending: i64 = db.query_row(
         "SELECT count(*) FROM operations WHERE status IN('pending','running')",
         [],

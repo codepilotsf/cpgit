@@ -1,0 +1,35 @@
+[Unit]
+Description=cpgit isolated HTTPS repository import
+RequiresMountsFor=/var/lib/gitsvc
+
+[Service]
+Slice=gitsvc.slice
+User=gitfetch
+Group=gitfetch
+StandardInput=socket
+StandardOutput=null
+StandardError=journal
+ExecStart=/usr/local/bin/gitsvc fetch-worker --fetch-config /etc/gitsvc/fetch.toml
+BindPaths=/var/lib/gitsvc/source-fetch:/var/lib/gitsvc-fetch
+ReadWritePaths=/var/lib/gitsvc-fetch
+InaccessiblePaths=/var/lib/gitsvc /var/lib/gitsvc-web /run/gitsvc /etc/gitsvc/config.toml /etc/gitsvc/mail.toml
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+UMask=0077
+MemoryMax=256M
+CPUQuota=100%
+TasksMax=32
+LimitNOFILE=256
+LimitCORE=0
+RuntimeMaxSec=930
+TimeoutStopSec=10
+KillMode=control-group

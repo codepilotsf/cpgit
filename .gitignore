@@ -4,3 +4,9 @@
 *.sock
 __pycache__/
 *.pyc
+
+# Keep host-specific records and recovery archives outside the public tree.
+/docs/deployments/
+/docs/rehearsals/
+*.cpgbackup
+*.cpgbackup.gpg

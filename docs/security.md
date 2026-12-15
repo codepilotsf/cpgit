@@ -46,8 +46,12 @@ proof of a working project quota; installation must verify the actual boundary.
 `gitsvc-login` is a root-owned symlink to the binary and is configured as the Git
 account's login shell. It accepts exactly `-c 'gitsvc-session KEY_UUID'`, reads the
 fixed `/etc/gitsvc/config.toml`, and invokes the dispatcher directly. No shell
-tokenizer interprets `SSH_ORIGINAL_COMMAND`. Only canonical upload/receive-pack
-commands and strictly validated repository routes are accepted. Friendly names
+tokenizer interprets `SSH_ORIGINAL_COMMAND`. The allowlist accepts canonical upload/receive-pack commands with validated
+routes and one exact argument-free `cpgit-pr` command. The latter forwards
+bounded JSON to the Git UID's session socket with the forced key ID outside
+the client payload. It has no management token or arbitrary route. The daemon
+derives the user from that key, rechecks revocation, denies and membership,
+and restricts operations to the [agent contract](agent.md). Friendly names
 resolve in the daemon to immutable UUIDs before the existing permission checks;
 the worker receives only the authorized UUID and canonical path. Native Git receives an argument
 vector and a clean environment; its ownership exception is restricted to the
@@ -172,3 +176,15 @@ Offline full-instance recovery archives are described in [backup recovery](backu
 Logical repository restore still depends on retained healthy bytes. Manual bundles
 are portability artifacts. Archives contain secrets and require encryption,
 off-server retention and a verified recovery inventory.
+
+## HTTPS source imports (current source)
+
+URL imports are service-admin-only, retain audited operation/repository ownership,
+and recheck the initiating administrator version/denies before fetch and atomic
+publication. A distinct short-lived fetch UID uses native Git through an
+origin-restricted CONNECT tunnel pinned to validated public addresses. Redirects
+and other transport protocols are disabled; TLS is verified. Private tokens use
+a sealed anonymous askpass descriptor, never Git argv/config or persisted job
+metadata. The daemon validates the received bundle independently. See
+[url-import.md](url-import.md) for exact limits, crash/retry/purge behavior,
+systemd filesystem isolation and separately authorized upgrade requirements.

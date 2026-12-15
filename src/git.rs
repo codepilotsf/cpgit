@@ -121,6 +121,11 @@ pub fn capture(
         .filter_map(|(k, v)| Some((k.to_str()?.to_owned(), v?.to_str()?.to_owned())))
         .collect::<BTreeMap<_, _>>();
     let monitor = env.get("GITSVC_STORAGE_ROOT").map(PathBuf::from);
+    let work_root = env.get("GITSVC_WORK_ROOT").map(PathBuf::from);
+    let work_bytes = env
+        .get("GITSVC_WORK_BYTES")
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(0);
     let floor = env
         .get("GITSVC_MINIMUM_FREE_BYTES")
         .and_then(|v| v.parse::<u64>().ok())
@@ -206,6 +211,14 @@ pub fn capture(
             }
         }
         if last_storage_check.elapsed() > Duration::from_millis(200) {
+            if let Some(root) = &work_root
+                && !allocated_scan(root, true).is_ok_and(|bytes| bytes <= work_bytes)
+            {
+                exceeded = true;
+                unsafe {
+                    libc::kill(-(child.id() as i32), libc::SIGKILL);
+                }
+            }
             if let Some(root) = &monitor {
                 use std::{ffi::CString, os::unix::ffi::OsStrExt};
                 let path = CString::new(root.as_os_str().as_bytes())?;
@@ -279,7 +292,44 @@ pub fn valid_ref(name: &str) -> bool {
             .all(|part| !part.is_empty() && !part.starts_with('.') && !part.ends_with(".lock"))
 }
 pub fn allocated(path: &Path) -> Result<u64> {
-    let mut pending = vec![path.to_path_buf()];
+    allocated_scan(path, false)
+}
+
+#[cfg(test)]
+mod allocation_tests {
+    use super::*;
+
+    #[test]
+    fn live_scan_tolerates_git_finalization_without_weakening_strict_scan() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join("temporary"), [42; 4096]).unwrap();
+        fs::hard_link(root.path().join("temporary"), root.path().join("finalized")).unwrap();
+        assert!(allocated(root.path()).is_err());
+        assert!(allocated_scan(root.path(), true).is_ok());
+        fs::remove_file(root.path().join("temporary")).unwrap();
+        assert!(allocated(root.path()).is_ok());
+
+        let running = Arc::new(AtomicBool::new(true));
+        let flag = running.clone();
+        let path = root.path().to_owned();
+        let mover = std::thread::spawn(move || {
+            while flag.load(Ordering::SeqCst) {
+                fs::rename(path.join("finalized"), path.join("temporary")).unwrap();
+                fs::rename(path.join("temporary"), path.join("finalized")).unwrap();
+            }
+        });
+        let results = (0..100)
+            .map(|_| allocated_scan(root.path(), true))
+            .collect::<Vec<_>>();
+        running.store(false, Ordering::SeqCst);
+        mover.join().unwrap();
+        assert!(results.into_iter().all(|r| r.is_ok()));
+        assert!(allocated(root.path()).is_ok());
+    }
+}
+
+fn allocated_scan(root: &Path, live: bool) -> Result<u64> {
+    let mut pending = vec![root.to_path_buf()];
     let mut total = 0u64;
     let mut entries = 0usize;
     let started = Instant::now();
@@ -289,19 +339,42 @@ pub fn allocated(path: &Path) -> Result<u64> {
             entries <= 1_000_000 && started.elapsed() < Duration::from_secs(30),
             "storage scan limit exceeded"
         );
-        let meta = fs::symlink_metadata(&path)?;
+        // Native Git renames/unlinks temporary files and briefly hard-links
+        // finalized objects while running. A live budget scan must tolerate
+        // those transitions; the strict post-job ownership scan still rejects
+        // hard links. Count every link conservatively rather than deduplicating.
+        let meta = match fs::symlink_metadata(&path) {
+            Ok(meta) => meta,
+            Err(error) if live && path != root && error.kind() == std::io::ErrorKind::NotFound => {
+                continue;
+            }
+            Err(error) => return Err(error.into()),
+        };
         ensure!(!meta.file_type().is_symlink(), "symlink in storage");
         total = total
             .checked_add(meta.blocks().saturating_mul(512))
             .context("size overflow")?;
         if meta.is_dir() {
-            for child in fs::read_dir(path)? {
-                pending.push(child?.path());
+            let children = match fs::read_dir(&path) {
+                Ok(children) => children,
+                Err(error)
+                    if live && path != root && error.kind() == std::io::ErrorKind::NotFound =>
+                {
+                    continue;
+                }
+                Err(error) => return Err(error.into()),
+            };
+            for child in children {
+                match child {
+                    Ok(child) => pending.push(child.path()),
+                    Err(error) if live && error.kind() == std::io::ErrorKind::NotFound => continue,
+                    Err(error) => return Err(error.into()),
+                }
                 ensure!(pending.len() <= 1_000_000, "storage scan limit exceeded");
             }
         } else {
             ensure!(
-                meta.is_file() && meta.nlink() == 1,
+                meta.is_file() && (live || meta.nlink() == 1),
                 "unsupported storage entry"
             );
         }
@@ -522,6 +595,10 @@ pub fn initialize(cfg: &Config, repo: &Repository, operation: &str) -> Result<Pa
     Ok(stage)
 }
 pub fn publish(cfg: &Config, repo: &Repository, stage: &Path) -> Result<()> {
+    prepare_publication(cfg, repo, stage)?;
+    publish_prepared(cfg, repo, stage)
+}
+pub fn prepare_publication(cfg: &Config, repo: &Repository, stage: &Path) -> Result<()> {
     let path = cfg.repo(&repo.id)?;
     let parent = path.parent().unwrap();
     if !parent.exists() {
@@ -551,6 +628,11 @@ pub fn publish(cfg: &Config, repo: &Repository, stage: &Path) -> Result<()> {
         Ok(())
     }
     sync_tree(stage, cfg)?;
+    Ok(())
+}
+pub fn publish_prepared(cfg: &Config, repo: &Repository, stage: &Path) -> Result<()> {
+    let path = cfg.repo(&repo.id)?;
+    let parent = path.parent().unwrap();
     // Linux renameat2 NOREPLACE makes publication immune to destination replacement.
     use std::{ffi::CString, os::unix::ffi::OsStrExt};
     let src = CString::new(stage.as_os_str().as_bytes())?;

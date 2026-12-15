@@ -773,7 +773,7 @@ mod tests {
     fn schema_migration_audit_failure_rolls_back_auth_tables() {
         let (_temp, core, _) = fixture();
         let cfg = core.cfg.clone();
-        core.db.execute_batch("DROP TABLE web_uploads;DROP TABLE web_login_limits;DROP TABLE web_sessions;DROP TABLE web_challenges;DROP TABLE web_accounts;DELETE FROM schema_migrations WHERE version=5;CREATE TRIGGER web_schema_fault BEFORE INSERT ON audit_events WHEN NEW.action='service.schema_migration' BEGIN SELECT RAISE(ABORT,'test'); END;").unwrap();
+        core.db.execute_batch("DROP TABLE pull_receipts; DROP TABLE pull_events; DROP TABLE pull_requests; DROP TABLE url_imports;DROP TABLE web_uploads;DROP TABLE web_login_limits;DROP TABLE web_sessions;DROP TABLE web_challenges;DROP TABLE web_accounts;DELETE FROM schema_migrations WHERE version>=5;CREATE TRIGGER web_schema_fault BEFORE INSERT ON audit_events WHEN NEW.action='service.schema_migration' BEGIN SELECT RAISE(ABORT,'test'); END;").unwrap();
         drop(core);
         assert!(store::open(&cfg).is_err());
         let db = Connection::open(cfg.data_root.join("control/service.sqlite3")).unwrap();
@@ -793,7 +793,7 @@ mod tests {
             db.query_row("SELECT max(version) FROM schema_migrations", [], |r| r
                 .get::<_, i64>(0))
                 .unwrap(),
-            5
+            store::SCHEMA_VERSION
         );
     }
 }

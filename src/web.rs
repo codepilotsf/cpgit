@@ -268,7 +268,19 @@ fn headers(mut res: Response) -> Response {
 }
 fn failure(error: anyhow::Error) -> Response {
     let message = error.to_string();
-    let (status, title, detail) = if message.starts_with("service:401:") {
+    let (status, title, detail) = if message == "service:422:invalid_source_url" {
+        (
+            422,
+            "Use an HTTPS clone URL",
+            "Enter the repository’s canonical HTTPS clone URL without credentials, query parameters or a fragment. Enter a private-source token in its separate field.",
+        )
+    } else if message == "service:503:url_import_unavailable" {
+        (
+            503,
+            "URL import is not enabled",
+            "The administrator needs to configure the isolated fetch worker before importing from a URL. Bundle import remains available.",
+        )
+    } else if message.starts_with("service:401:") {
         (
             401,
             "Sign-in required",
@@ -317,10 +329,17 @@ fn failure(error: anyhow::Error) -> Response {
             "Try again shortly. If this continues, ask the administrator to check the service and storage status.",
         )
     };
+    let import_link = if message.ends_with(":invalid_source_url")
+        || message.ends_with(":url_import_unavailable")
+    {
+        "<p><a href=\"/repositories/import\">Return to URL import</a> · <a href=\"/repositories/import/bundle\">Import a bundle</a></p>"
+    } else {
+        ""
+    };
     let mut response = html(pages::access(
         title,
         &format!(
-            "<p>{detail}</p><p><a href=\"/repositories\">Return to repositories</a> · <a href=\"/login\">Sign in</a></p>"
+            "<p>{detail}</p>{import_link}<p><a href=\"/repositories\">Return to repositories</a> · <a href=\"/login\">Sign in</a></p>"
         ),
     ));
     *response.status_mut() = StatusCode::from_u16(status).unwrap();
@@ -405,6 +424,13 @@ fn route(
         return Ok((
             [("content-type", "text/javascript; charset=utf-8")],
             include_str!("../web/ui.js"),
+        )
+            .into_response());
+    }
+    if path == "/assets/zjax-3.1.2.js" && method != "POST" {
+        return Ok((
+            [("content-type", "text/javascript; charset=utf-8")],
+            include_str!("../web/vendor/zjax-3.1.2.js"),
         )
             .into_response());
     }

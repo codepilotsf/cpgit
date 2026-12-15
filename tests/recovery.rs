@@ -33,6 +33,124 @@ fn pending(core: &Core) -> (String, String) {
     (repo, op)
 }
 #[test]
+fn pull_upgrade_from_six_is_atomic_and_preserves_web_and_import_state() {
+    let temp = tempfile::tempdir().unwrap();
+    let cfg = fixture(temp.path());
+    let db = store::open(&cfg).unwrap();
+    db.execute_batch(
+        "DROP TABLE pull_receipts; DROP TABLE pull_events; DROP TABLE pull_requests;
+         DELETE FROM schema_migrations WHERE version=7;
+         INSERT INTO web_accounts SELECT id, 'owner@example.invalid' FROM users LIMIT 1;
+         INSERT INTO web_sessions SELECT 'session',user_id,1,2000000000,123,100 FROM web_accounts;
+         INSERT INTO repositories(id,name,state,default_branch,object_format,quota_bytes,created_at)
+             VALUES('repo','Example','active','main','sha1',10485760,100);
+         INSERT INTO operations(id,kind,repository_id,phase,status,created_at,updated_at)
+             VALUES('op','import','repo','done','completed',100,101);
+         INSERT INTO url_imports SELECT 'op','repo','https://example.invalid/test.git',user_id,1,NULL,100 FROM web_accounts;
+         CREATE TRIGGER pull_schema_fault BEFORE INSERT ON audit_events
+         WHEN NEW.action='service.schema_migration' AND json_extract(NEW.details,'$.schema_version')=7
+         BEGIN SELECT RAISE(ABORT,'test'); END;",
+    ).unwrap();
+    let count = |db: &rusqlite::Connection, sql: &str| {
+        db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap()
+    };
+    let audits = "SELECT count(*) FROM audit_events WHERE action='service.schema_migration' AND json_extract(details,'$.schema_version')=7";
+    let prior = count(&db, audits);
+    drop(db);
+    assert!(store::open(&cfg).is_err());
+    let db = rusqlite::Connection::open(cfg.data_root.join("control/service.sqlite3")).unwrap();
+    assert_eq!(count(&db, "SELECT max(version) FROM schema_migrations"), 6);
+    assert_eq!(
+        count(
+            &db,
+            "SELECT count(*) FROM sqlite_master WHERE type='table' AND name GLOB 'pull_*'"
+        ),
+        0
+    );
+    db.execute_batch("DROP TRIGGER pull_schema_fault").unwrap();
+    drop(db);
+    for _ in 0..2 {
+        let db = store::open(&cfg).unwrap();
+        assert_eq!(count(&db, "SELECT max(version) FROM schema_migrations"), 7);
+        assert_eq!(count(&db, audits), prior + 1);
+        assert_eq!(
+            count(
+                &db,
+                "SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('pull_requests','pull_events','pull_receipts')"
+            ),
+            3
+        );
+        assert_eq!(
+            count(
+                &db,
+                "SELECT count(*) FROM web_sessions s JOIN url_imports i ON s.user_id=i.actor WHERE s.revoked_at=123 AND i.operation_id='op'"
+            ),
+            1
+        );
+        assert_eq!(
+            count(&db, "SELECT count(*) FROM pragma_foreign_key_check"),
+            0
+        );
+    }
+}
+
+#[test]
+fn incompatible_pre_release_schema_is_refused_before_any_upgrade() {
+    let temp = tempfile::tempdir().unwrap();
+    let cfg = fixture(temp.path());
+    let db = store::open(&cfg).unwrap();
+    db.execute_batch(
+        "DROP TABLE url_imports; DROP TABLE web_uploads; DROP TABLE web_login_limits;
+        DROP TABLE web_sessions; DROP TABLE web_challenges; DROP TABLE web_accounts;
+        DELETE FROM schema_migrations WHERE version>5;",
+    )
+    .unwrap();
+    drop(db);
+    assert!(store::open(&cfg).is_err());
+    let db = rusqlite::Connection::open(cfg.data_root.join("control/service.sqlite3")).unwrap();
+    assert_eq!(
+        db.query_row("SELECT max(version) FROM schema_migrations", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        5
+    );
+}
+
+#[test]
+fn url_import_schema_migration_is_audited_and_atomic() {
+    let temp = tempfile::tempdir().unwrap();
+    let cfg = fixture(temp.path());
+    let db = store::open(&cfg).unwrap();
+    db.execute_batch("DROP TABLE pull_receipts; DROP TABLE pull_events; DROP TABLE pull_requests; DROP TABLE url_imports;DELETE FROM schema_migrations WHERE version>=6;CREATE TRIGGER url_schema_fault BEFORE INSERT ON audit_events WHEN NEW.action='service.schema_migration' AND json_extract(NEW.details,'$.schema_version')=6 BEGIN SELECT RAISE(ABORT,'test'); END;").unwrap();
+    drop(db);
+    assert!(store::open(&cfg).is_err());
+    let db = rusqlite::Connection::open(cfg.data_root.join("control/service.sqlite3")).unwrap();
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM sqlite_master WHERE name='url_imports'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
+    assert_eq!(
+        db.query_row("SELECT max(version) FROM schema_migrations", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        5
+    );
+    db.execute_batch("DROP TRIGGER url_schema_fault").unwrap();
+    drop(db);
+    let db = store::open(&cfg).unwrap();
+    assert_eq!(
+        db.query_row("SELECT max(version) FROM schema_migrations", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        store::SCHEMA_VERSION
+    );
+}
+#[test]
 fn friendly_route_migration_is_atomic_deterministic_and_retains_storage() {
     let temp = tempfile::tempdir().unwrap();
     let cfg = fixture(temp.path());
@@ -45,7 +163,7 @@ fn friendly_route_migration_is_atomic_deterministic_and_retains_storage() {
     // Recreate the exact version-1 shape, including a deleted name collision.
     core.db
         .execute_batch(
-            "DROP TABLE repository_routes; DROP TABLE web_uploads; DROP TABLE web_login_limits; DROP TABLE web_sessions; DROP TABLE web_challenges; DROP TABLE web_accounts; DELETE FROM schema_migrations WHERE version>=2;",
+            "DROP TABLE pull_receipts; DROP TABLE pull_events; DROP TABLE pull_requests; DROP TABLE repository_routes; DROP TABLE url_imports; DROP TABLE web_uploads; DROP TABLE web_login_limits; DROP TABLE web_sessions; DROP TABLE web_challenges; DROP TABLE web_accounts; DELETE FROM schema_migrations WHERE version>=2;",
         )
         .unwrap();
     core.db

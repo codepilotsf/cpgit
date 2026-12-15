@@ -21,6 +21,7 @@ import time
 import urllib.parse
 import uuid
 from integration import Service, BIN, run
+from url_import import Source, Worker
 
 
 class Forms(HTMLParser):
@@ -109,9 +110,12 @@ class Browser:
 
 
 def fixture(root,preview=False):
-    smtp=SMTP(root);s=Service(root);web=None
+    smtp=SMTP(root);s=Service(root);web=None;fetch=None;remote_source=None
     try:
         s.stop()
+        source_root=root/'url-source';source_root.mkdir();remote_source=Source(source_root)
+        fetch_root=root/'url-worker';fetch_root.mkdir();fetch=Worker(fetch_root,remote_source)
+        with s.cfg.open('a') as f:f.write(f'fetch_socket="{fetch.socket}"\n')
         s.cfg.write_text(s.cfg.read_text().replace('max_blob_bytes = 4096','max_blob_bytes = 262144').replace('max_receive_pack_bytes = 65536','max_receive_pack_bytes = 1048576'))
         mail=root/'mail.toml';mail.write_text(f'server="127.0.0.1"\nport={smtp.server_address[1]}\nfrom="cpgit@example.com"\ntls="development"\n');mail.chmod(0o600)
         with s.cfg.open('a') as f:f.write(f'web_uid={os.getuid()}\nweb_gid={os.getgid()}\nweb_mail_file="{mail}"\n')
@@ -136,6 +140,12 @@ def fixture(root,preview=False):
         anonymous=Browser(port)
         for path in ['/repositories','/status','/browse?id='+str(uuid.uuid4())]:anonymous.request('GET',path,expected=303)
         html=owner.page('/repositories');assert 'New repository' in html
+        assert '<option value="active" selected>Active</option>' in html and 'All states' not in html
+        assert '<option value="error"' not in html and '<option value="provisioning"' not in html
+        assert 'z-action="@change repositoryFilters.apply"' in html
+        assert '/assets/zjax-3.1.2.js' in html
+        assert '/assets/zjax-3.1.2.js' not in anonymous.page('/login')
+        asset_head,asset=owner.request('GET','/assets/zjax-3.1.2.js');assert 'javascript' in asset_head['content-type'] and b'zjax' in asset
         head,_=owner.request('GET','/repositories');assert "frame-ancestors 'none'" in head['content-security-policy'];assert head['cache-control']=='no-store'
         # Stable idempotency is carried by the form, including a browser retry.
         create=owner.page('/repositories/new');head,_=owner.submit(create,'create_repository',name='Studio website',default_branch='main',clone_name='studio-website');op=urllib.parse.parse_qs(urllib.parse.urlsplit(head['location']).query)['id'][0];s.wait(op)
@@ -194,7 +204,27 @@ def fixture(root,preview=False):
                 assert s.request('GET','/v1/storage')['reserved_bytes']==len(payload)-128
         owner.upload('chunk',{'upload_id':upload,'offset':0,'data':base64.b64encode(b'wrong').decode()},409)
         owner.upload('finish',{'upload_id':upload});owner.upload('finish',{'upload_id':upload})
-        html=owner.page('/repositories/import');head,_=owner.submit(html,'import_repository',upload_id=upload,clone_name='browser-import');import_op=urllib.parse.parse_qs(urllib.parse.urlsplit(head['location']).query)['id'][0];result=s.wait(import_op);imported=result['repository_id'];assert run(['git','--git-dir',root/'data/repos'/imported[:2]/(imported+'.git'),'rev-parse','refs/heads/main']).stdout.strip()==oid
+        # URL import is the primary browser flow, nested under New repository.
+        assert 'href="/repositories/import"' not in owner.page('/repositories')
+        assert 'Import from URL' in owner.page('/repositories/new')
+        url_form=owner.page('/repositories/import');assert 'type="password"' in url_form and 'maxlength="2048"' in url_form
+        denied=Forms(url_form).find('import_url')['fields']
+        owner.request('POST','/actions',{**denied,'source_url':remote_source.url+'/private.git','name':'CSRF blocked','csrf':'incorrect'},expected=403)
+        invalid={**denied,'source_url':'http://example.com/repo.git','name':'Invalid URL','token':'never-echo-this-test-token'}
+        error=owner.request('POST','/actions',invalid,expected=422)[1]
+        assert b'Use an HTTPS clone URL' in error and b'never-echo-this-test-token' not in error
+        url_form=owner.page('/repositories/import')
+        fields={**Forms(url_form).find('import_url')['fields'],'source_url':remote_source.url+'/private.git','name':'URL browser import','username':'fixture','token':remote_source.token}
+        head,_=owner.request('POST','/actions',fields,expected=303)
+        duplicate,_=owner.request('POST','/actions',fields,expected=303);assert duplicate['location']==head['location']
+        url_op=urllib.parse.parse_qs(urllib.parse.urlsplit(head['location']).query)['id'][0];s.wait(url_op)
+        assert 'completed' in owner.page('/operation?id='+url_op)
+        head,_=owner.submit(owner.page('/repositories/import'),'import_url',source_url=remote_source.url+'/private.git',name='URL retry browser',username='fixture',token='invalid')
+        retry_op=urllib.parse.parse_qs(urllib.parse.urlsplit(head['location']).query)['id'][0];s.wait_failed(retry_op)
+        assert 'Retry import' in owner.page('/operation?id='+retry_op)
+        retry_form=owner.page('/repositories/import?retry='+retry_op);assert remote_source.token not in retry_form
+        owner.submit(retry_form,'retry_url',username='fixture',token=remote_source.token);s.wait(retry_op)
+        html=owner.page('/repositories/import/bundle');head,_=owner.submit(html,'import_repository',upload_id=upload,clone_name='browser-import');import_op=urllib.parse.parse_qs(urllib.parse.urlsplit(head['location']).query)['id'][0];result=s.wait(import_op);imported=result['repository_id'];assert run(['git','--git-dir',root/'data/repos'/imported[:2]/(imported+'.git'),'rev-parse','refs/heads/main']).stdout.strip()==oid
         # Read-only browsing: real Git, exact Unicode paths, bounded pages and safe rendering.
         s.acl(imported,[(member,'reader')])
         page=regular.page('/browse?id='+imported)
@@ -258,7 +288,16 @@ def fixture(root,preview=False):
         downloaded=owner.request('GET',f'/downloads/{export_op}/bundle')[1];export_manifest=json.loads(owner.request('GET',f'/downloads/{export_op}/manifest')[1]);assert hashlib.sha256(downloaded).hexdigest()==export_manifest['bundle_sha256'];assert export_manifest['refs']==manifest['refs']
         # Lifecycle controls preserve the established retained-data semantics.
         head,_=owner.submit(owner.page(f'/confirm?action=archive&repository={imported}'),'archive');s.wait(urllib.parse.parse_qs(urllib.parse.urlsplit(head['location']).query)['id'][0]);assert s.request('GET','/v1/repositories/'+imported)['state']=='archived'
+        # Repository defaults cannot reveal archived rows through an absent/invalid state.
+        for state in ['', '?state=', '?state=all', '?state=unknown']:
+            assert 'Browser import' not in owner.page('/repositories'+state)
+        archived=owner.page('/repositories?state=archived&search=bRoWsEr')
+        assert 'Browser import' in archived and 'Studio website updated' not in archived
+        assert 'value="bRoWsEr"' in archived
+        assert 'No matching repositories' in owner.page('/repositories?state=archived&search=missing')
         head,_=owner.submit(owner.page(f'/confirm?action=delete&repository={imported}'),'delete');s.wait(urllib.parse.parse_qs(urllib.parse.urlsplit(head['location']).query)['id'][0]);assert (root/'data/repos'/imported[:2]/(imported+'.git')).exists()
+        assert 'Browser import' in owner.page('/repositories?state=deleted')
+        assert 'Browser import' not in owner.page('/repositories?state=archived')
         head,_=owner.submit(owner.page(f'/confirm?action=restore&repository={imported}'),'restore');s.wait(urllib.parse.parse_qs(urllib.parse.urlsplit(head['location']).query)['id'][0]);assert s.request('GET','/v1/repositories/'+imported)['state']=='archived'
         # Email reenrollment and disable invalidate live browser sessions without
         # moving repository identity, SSH keys, memberships, or API credentials.
@@ -270,7 +309,7 @@ def fixture(root,preview=False):
         logout_cookie='; '.join(k+'='+v for k,v in owner.cookies.items())
         owner.request('POST','/logout',{'csrf':owner.csrf()},expected=303);owner.request('GET','/repositories',expected=303)
         owner.request('GET','/repositories',headers={'Cookie':logout_cookie},expected=303)
-        print('PASS: OTP/session rotation and revocation, CSRF, scoped roles, destructive safeguards, native bundle import/export, bounded file/branch/commit browsing, Unicode, binary/large files, README sanitization and revoked content access',flush=True)
+        print('PASS: OTP/session rotation and revocation, CSRF, scoped roles, destructive safeguards, public/private URL import and retry, native bundle import/export, bounded file/branch/commit browsing, Unicode, binary/large files, README sanitization and revoked content access',flush=True)
         if preview:
             # Keep only this task's disposable local fixture alive for visual review.
             (root/'preview.json').write_text(json.dumps({'url':f'http://127.0.0.1:{port}','email':'owner@example.com','root':str(root)}))
@@ -280,6 +319,8 @@ def fixture(root,preview=False):
     finally:
         if web and web.poll() is None:web.terminate();web.wait(timeout=15)
         s.stop();s.log.close();smtp.shutdown();smtp.server_close()
+        if fetch:fetch.close()
+        if remote_source:remote_source.close()
 
 
 if __name__=='__main__':

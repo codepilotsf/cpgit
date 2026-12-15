@@ -54,6 +54,13 @@ def recovery(root):
         db.execute('INSERT INTO web_sessions(id_hash,user_id,user_version,expires_at,created_at) VALUES(?,?,?,?,?)', ('a'*64,writer,1,int(time.time())+3600,int(time.time())))
         db.commit()
         assert (root/'data/control/service.sqlite3-wal').stat().st_size > 0
+        db.execute("INSERT INTO pull_requests(repository_id,number,author_id,source,target,title,body,created_at,updated_at,head,target_oid,base) VALUES(?,1,?,'topic','main','Test','',1,1,?,?,?)", (repo,writer,'a'*40,'b'*40,'b'*40))
+        db.execute("INSERT INTO pull_events(repository_id,number,actor,action,body,created_at) VALUES(?,1,?,'comment','review',2)",(repo,writer))
+        db.execute("INSERT INTO pull_receipts VALUES(?,1,?,'merge','digest','caller','correlation',NULL)",(repo,writer))
+        db.commit()
+        s.cli('backup','create','--workers-stopped','--inventory',inventory,'--output',archive,ok=False)
+        assert not archive.exists()
+        db.execute("UPDATE pull_receipts SET response='{}' WHERE key='merge'")
         failed_purge = str(uuid.uuid4())
         db.execute("INSERT INTO operations(id,kind,repository_id,phase,status,created_at,updated_at) VALUES(?,'purge',?,'validation_failed','failed',?,?)", (failed_purge,repo,int(time.time()),int(time.time())))
         db.commit()
@@ -68,7 +75,7 @@ def recovery(root):
         assert result['sha256'] == hashlib.sha256(archive.read_bytes()).hexdigest()
         s.cli('backup', 'create', '--workers-stopped', '--inventory', inventory, '--output', archive, ok=False)
         manifest = json.loads(run([BIN, 'backup', 'verify', archive]).stdout)['manifest']
-        assert manifest['version'] == 1 and manifest['schema'] == 5
+        assert manifest['version'] == 1 and manifest['schema'] == 7
         assert not any(e['path'].endswith(('-wal','-shm','owner.lock')) for e in manifest['entries'])
         destination = root/'recovered'
         for change in ('payload', 'manifest', 'truncated', 'trailing'):
@@ -148,6 +155,7 @@ Subsystem sftp internal-sftp
         recovered_cfg.write_text(s.cfg.read_text().replace(str(root/'data'),str(recovered)))
         with sqlite3.connect(recovered/'control/service.sqlite3') as check:
             assert check.execute('SELECT count(*) FROM web_sessions WHERE revoked_at IS NULL').fetchone()[0] == 0
+            assert check.execute("SELECT body,response FROM pull_events JOIN pull_receipts USING(repository_id,number)").fetchall() == [('review','{}')]
         s.cfg = recovered_cfg
         s.start()
         users = s.request('GET','/v1/users')['items']

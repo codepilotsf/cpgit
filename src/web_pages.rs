@@ -94,7 +94,12 @@ fn hidden(k: &str, v: &str) -> String {
 }
 fn form(b: &Browser, action: &str, version: Option<i64>, extra: &[(&str, &str)]) -> String {
     format!(
-        "<form method=\"post\" action=\"/actions\" class=\"form\">{}{}{}{}{}",
+        "<form method=\"post\" action=\"/actions\" class=\"form{}\">{}{}{}{}{}",
+        if matches!(action, "import_url" | "retry_url") {
+            " url-import-form"
+        } else {
+            ""
+        },
         hidden("csrf", &crate::web_auth::csrf(&b.session)),
         hidden("action", action),
         hidden("idempotency_key", &crate::id()),
@@ -163,8 +168,13 @@ fn pagination(base: &str, data: &Value, description: &str) -> String {
     )
 }
 fn document(title: &str, body: &str) -> String {
+    let scripts = if title == "Repositories" {
+        "<script src=\"/assets/zjax-3.1.2.js\" defer></script>"
+    } else {
+        ""
+    };
     format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{} · cpgit</title><link rel=\"stylesheet\" href=\"/assets/style.css\"><script src=\"/assets/ui.js\" defer></script></head><body>{body}</body></html>",
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{} · cpgit</title><link rel=\"stylesheet\" href=\"/assets/style.css\">{scripts}<script src=\"/assets/ui.js\" defer></script></head><body>{body}</body></html>",
         e(title)
     )
 }
@@ -180,9 +190,8 @@ pub fn access(title: &str, body: &str) -> String {
 pub fn login(csrf: &str, challenge: bool, invalid: bool) -> String {
     let body = if challenge {
         format!(
-            "<p class=\"muted\">If this email belongs to an enabled account, a sign-in code will arrive shortly. Codes expire in 10 minutes.</p><form method=\"post\" action=\"/login/verify\" class=\"form\">{}<label>Sign-in code<input name=\"code\" inputmode=\"numeric\" autocomplete=\"one-time-code\" pattern=\"[0-9]{{8}}\" minlength=\"8\" maxlength=\"8\" required autofocus></label><button type=\"submit\" class=\"primary\">Sign in</button></form><section class=\"section\"><h2>Need another code?</h2>{}</section>",
-            hidden("csrf", csrf),
-            email_form(csrf)
+            "<p class=\"muted\">If this email belongs to an enabled account, a sign-in code will arrive shortly. Codes expire in 10 minutes.</p><form method=\"post\" action=\"/login/verify\" class=\"form\">{}<label>Sign-in code<input name=\"code\" inputmode=\"numeric\" autocomplete=\"one-time-code\" pattern=\"[0-9]{{8}}\" minlength=\"8\" maxlength=\"8\" required autofocus></label><button type=\"submit\" class=\"primary\">Sign in</button></form>",
+            hidden("csrf", csrf)
         )
     } else {
         format!(
@@ -259,6 +268,7 @@ pub fn render(b: &Browser, path: &str, p: &Params) -> Result<String> {
         "/" | "/repositories" => repositories(b, p),
         "/repositories/new" => new_repository(b),
         "/repositories/import" => import_repository(b, p),
+        "/repositories/import/bundle" => import_bundle(b, p),
         "/repository" => repository(b, p),
         "/browse" => browse(b, p),
         "/status" => status(b),
@@ -279,11 +289,7 @@ fn repositories(b: &Browser, p: &Params) -> Result<String> {
         q(param(p, "after"))
     ))?;
     let actions = if b.admin() {
-        format!(
-            "{}{}",
-            link("/repositories/import", "Import repository", ""),
-            link("/repositories/new", "New repository", "primary")
-        )
+        link("/repositories/new", "New repository", "primary")
     } else {
         String::new()
     };
@@ -292,28 +298,37 @@ fn repositories(b: &Browser, p: &Params) -> Result<String> {
         "Manage repositories and the people who can access them.",
         &actions,
     );
-    let search = param(p, "search").to_lowercase();
-    let state = param(p, "state");
+    let search = param(p, "search");
+    let needle = search.to_lowercase();
+    let state = match param(p, "state") {
+        "archived" => "archived",
+        "deleted" => "deleted",
+        _ => "active",
+    };
     body += &format!(
-        "<form method=\"get\" class=\"filters\"><label>Filter this page<input name=\"search\" type=\"search\" aria-label=\"Search repositories on this page\" placeholder=\"Search repositories\" value=\"{}\"></label><label>State <select name=\"state\">{}</select></label><button type=\"submit\">Filter</button>{}</form>",
-        e(&search),
-        ["", "active", "archived", "deleted", "error", "provisioning"]
-            .iter()
-            .map(|v| format!(
-                "<option value=\"{v}\" {}>{}</option>",
-                if *v == state { "selected" } else { "" },
-                if v.is_empty() { "All states" } else { v }
-            ))
-            .collect::<String>(),
+        "<form id=\"repository-filters\" method=\"get\" action=\"/repositories\" class=\"repository-filters\" z-action=\"@submit.prevent repositoryFilters.apply\"><label for=\"repository-search\">Search this page<input id=\"repository-search\" name=\"search\" type=\"search\" placeholder=\"Search repositories\" value=\"{}\" autocomplete=\"off\" z-action=\"@input.debounce.200ms repositoryFilters.search\"></label><label for=\"repository-state\">State<select id=\"repository-state\" name=\"state\" z-action=\"@change repositoryFilters.apply\">{}</select></label>{}<noscript><button type=\"submit\">Apply filters</button></noscript></form><p id=\"repository-filter-status\" class=\"help\" role=\"status\">Filters apply to the current page.</p>",
+        e(search),
+        [
+            ("active", "Active"),
+            ("archived", "Archived"),
+            ("deleted", "Deleted")
+        ]
+        .iter()
+        .map(|(v, label)| format!(
+            "<option value=\"{v}\" {}>{}</option>",
+            if *v == state { "selected" } else { "" },
+            label
+        ))
+        .collect::<String>(),
         hidden("after", param(p, "after"))
     );
     let filtered: Vec<_> = items(&data)
         .into_iter()
         .filter(|v| {
             (search.is_empty()
-                || s(v, "name").to_lowercase().contains(&search)
-                || s(v, "clone_name").contains(&search))
-                && (state.is_empty() || s(v, "state") == state)
+                || s(v, "name").to_lowercase().contains(&needle)
+                || s(v, "clone_name").to_lowercase().contains(&needle))
+                && s(v, "state") == state
         })
         .collect();
     let selected = filtered
@@ -321,10 +336,14 @@ fn repositories(b: &Browser, p: &Params) -> Result<String> {
         .copied()
         .find(|v| s(v, "id") == param(p, "selected"))
         .or_else(|| filtered.first().copied());
+    body += &format!(
+        "<div id=\"repository-results\" data-count=\"{}\">",
+        filtered.len()
+    );
     if filtered.is_empty() {
         body += &empty(
-            if search.is_empty() && state.is_empty() {
-                "No repositories on this page"
+            if search.is_empty() && state == "active" {
+                "No active repositories on this page"
             } else {
                 "No matching repositories on this page"
             },
@@ -347,7 +366,7 @@ fn repositories(b: &Browser, p: &Params) -> Result<String> {
                 },
                 q(s(repo, "id")),
                 q(param(p, "after")),
-                q(&search),
+                q(search),
                 q(state),
                 e(s(repo, "name")),
                 e(s(repo, "clone_name")),
@@ -358,7 +377,7 @@ fn repositories(b: &Browser, p: &Params) -> Result<String> {
         }
         body += "</tbody></table></div>";
         body += &pagination(
-            "/repositories",
+            &format!("/repositories?search={}&state={}", q(search), q(state)),
             &data,
             "Up to 100 repositories per page. Storage is the last measured allocation.",
         );
@@ -368,13 +387,14 @@ fn repositories(b: &Browser, p: &Params) -> Result<String> {
         }
         body += "</div>";
     }
-    if items(&data).is_empty() {
+    if selected.is_none() {
         body += &pagination(
-            "/repositories",
+            &format!("/repositories?search={}&state={}", q(search), q(state)),
             &data,
             "Continue to the next page even if this page has no accessible repositories.",
         );
     }
+    body += "</div>";
     Ok(shell(b, "Repositories", "/repositories", &body))
 }
 fn summary(repo: &Value, show_link: bool) -> String {
@@ -424,14 +444,73 @@ fn new_repository(b: &Browser) -> Result<String> {
     body += "<p class=\"help\">Use lowercase letters, digits and hyphens. Leave blank to derive the clone name from the display name.</p>";
     body += &input("Default branch", "default_branch", "main", "text", true);
     body += &submit("Create repository", false);
+    body += &format!(
+        "<section class=\"section\"><h2>Bringing an existing repository?</h2><p>Copy branches, tags and history from a public or private HTTPS Git host.</p>{}</section>",
+        link("/repositories/import", "Import from URL", "")
+    );
     Ok(shell(b, "New repository", "/repositories", &body))
 }
 fn import_repository(b: &Browser, p: &Params) -> Result<String> {
     ensure!(b.admin(), "forbidden");
+    let retry = param(p, "retry");
+    let mut body = heading(
+        "Import from URL",
+        "Bring an existing Git repository to cpgit.",
+        "",
+    );
+    if retry.is_empty() {
+        body += &form(b, "import_url", None, &[]);
+        body += "<label>HTTPS clone URL<input name=\"source_url\" type=\"url\" required maxlength=\"2048\" placeholder=\"https://github.com/owner/repository.git\" spellcheck=\"false\" autocomplete=\"off\"></label>";
+        body += "<p class=\"help\">Use the clone URL from any public HTTPS Git host. Redirects and private-network addresses are blocked.</p>";
+        body += &input("Display name", "name", "", "text", true);
+        body += &input("Clone name (optional)", "clone_name", "", "text", false);
+        body += "<p class=\"help\">Leave blank to derive a clone name from the display name.</p>";
+    } else {
+        ensure!(crate::valid_id(retry), "invalid_input");
+        let op = b.get(&format!("/v1/operations/{retry}"))?;
+        ensure!(
+            s(&op, "kind") == "url-import" && s(&op, "status") == "failed",
+            "conflict"
+        );
+        let repo = b.get(&format!("/v1/repositories/{}", s(&op, "repository_id")))?;
+        body += &format!(
+            "<p>Retry the import for <strong>{}</strong> from <code class=\"wrap\">{}</code>. Completed fetches resume from retained data.</p>",
+            e(s(&repo, "name")),
+            e(s(&op, "source_url"))
+        );
+        body += &form(
+            b,
+            "retry_url",
+            repo["version"].as_i64(),
+            &[("operation", retry)],
+        );
+    }
+    body += &format!(
+        "<details class=\"import-credentials\" {}><summary>Private repository (optional)</summary><div class=\"credential-fields\"><p class=\"help\">Use a temporary token with read-only access to this repository. Revoke it after import. Credentials are held in memory for this attempt and are never saved with the repository.</p>",
+        if retry.is_empty() { "" } else { "open" }
+    );
+    body += &input("Source username", "username", "", "text", false);
+    body += "<label>Read-only access token<input name=\"token\" type=\"password\" autocomplete=\"new-password\" spellcheck=\"false\" maxlength=\"8192\"></label></div></details><p class=\"help\">Copies branches, tags and Git history. Issues, pull requests, CI settings and submodule contents stay at the source. LFS repositories need a separate data decision.</p>";
+    body += &submit(
+        if retry.is_empty() {
+            "Import repository"
+        } else {
+            "Retry import"
+        },
+        false,
+    );
+    body += &format!(
+        "<section class=\"section\"><h2>Restoring a cpgit export?</h2><p>Use the bundle and manifest from an earlier export.</p>{}</section>",
+        link("/repositories/import/bundle", "Import a bundle", "")
+    );
+    Ok(shell(b, "Import from URL", "/repositories", &body))
+}
+fn import_bundle(b: &Browser, p: &Params) -> Result<String> {
+    ensure!(b.admin(), "forbidden");
     let mut body = format!(
         "{}<p>Choose a self-contained Git bundle and its cpgit manifest. The service verifies the checksum, refs and native Git integrity before publishing a new repository.</p><p class=\"help\">Imports never overwrite an existing repository. Plain Git bundles need a matching manifest prepared with the CLI.</p><form method=\"post\" action=\"/actions\" class=\"form\" id=\"import-form\">{}{}{}{}<label>Git bundle<input id=\"bundle\" type=\"file\" required></label><label>Manifest JSON<input id=\"manifest\" type=\"file\" accept=\"application/json,.json\" required></label>{}<noscript><p>Browser imports require JavaScript. Use the CLI to stage and import a bundle without it.</p></noscript><p id=\"import-status\" role=\"status\"></p><button type=\"submit\" class=\"primary\">Upload and import</button></form>",
         heading(
-            "Import repository",
+            "Import a bundle",
             "Import into a new private repository.",
             ""
         ),
@@ -462,7 +541,7 @@ fn import_repository(b: &Browser, p: &Params) -> Result<String> {
                 )
             } else {
                 link(
-                    &format!("/repositories/import?upload={id}"),
+                    &format!("/repositories/import/bundle?upload={id}"),
                     "Resume upload",
                     "",
                 )
@@ -477,11 +556,11 @@ fn import_repository(b: &Browser, p: &Params) -> Result<String> {
         body += "</tbody></table></div></section>";
     }
     body += &pagination(
-        "/repositories/import",
+        "/repositories/import/bundle",
         &uploads,
         "Only your retained uploads are listed. Consumed uploads follow their import operation.",
     );
-    Ok(shell(b, "Import repository", "/repositories", &body))
+    Ok(shell(b, "Import a bundle", "/repositories", &body))
 }
 fn repository(b: &Browser, p: &Params) -> Result<String> {
     let id = uid(p, "id")?;
@@ -840,6 +919,37 @@ fn operation(b: &Browser, p: &Params) -> Result<String> {
         body += "<p class=\"notice\" data-operation-pending>This operation is still in progress. This page refreshes every five seconds.</p>";
     }
     if s(&op, "status") == "failed" {
+        let explanation = match s(&op, "error") {
+            "source_credentials_required" => {
+                "The fetch was interrupted or its credentials expired. Retry with a fresh read-only token for a private source."
+            }
+            "source_address_blocked" => {
+                "The source resolves to a private or special-purpose address. Import requires a publicly reachable HTTPS Git host."
+            }
+            "source_authorization_changed" => {
+                "The requesting administrator’s access changed during this import. A current service administrator can review and retry it."
+            }
+            "source_fetch_failed" => {
+                "The source fetch could not finish. Check its canonical clone URL, read permissions, TLS certificate and import limits. Redirects are not followed."
+            }
+            "source_worker_unavailable" => {
+                "The isolated fetch worker is unavailable. Ask the administrator to check its socket and service before retrying."
+            }
+            _ => "Inspect the operation error and storage status before retrying.",
+        };
+        if s(&op, "kind") == "url-import" {
+            body += &format!("<p class=\"notice danger-note\">{explanation}</p>");
+        }
+        if s(&op, "kind") == "url-import" && b.admin() {
+            body += &format!(
+                "<section class=\"section\"><h2>Retry this import</h2><p>Check the source clone URL, read permissions and available storage. For a private source, enter a fresh read-only token. The existing repository name and retained fetch data are preserved.</p>{}</section>",
+                link(
+                    &format!("/repositories/import?retry={id}"),
+                    "Retry import",
+                    "primary"
+                )
+            );
+        }
         body += &format!(
             "<p class=\"notice danger-note\">The operation failed: {}. Ask the administrator to inspect the cause. Do not treat a replayed request as a completed operation.</p>",
             e(s(&op, "error"))
@@ -868,7 +978,7 @@ fn operation(b: &Browser, p: &Params) -> Result<String> {
             "",
         );
     }
-    if s(&op, "status") == "failed" {
+    if s(&op, "status") == "failed" && s(&op, "kind") != "url-import" {
         body += "<p class=\"notice\">Check free space/inodes, the mounted volume and file ownership. After fixing the cause, the local operator can stop Git workers and run <code>gitsvc recover --workers-stopped retry OPERATION_UUID</code>. A failed purge keeps access blocked; retry resumes its existing irreversible intent. Do not clear its barrier or remove unknown files.</p>";
     }
     Ok(shell(b, "Operation details", "/operations", &body))
@@ -1143,6 +1253,22 @@ pub fn action(b: &Browser, p: &Params) -> Result<String> {
             body = json!({"memberships":members});
             destination = format!("/repository?id={repo}");
         }
+        "import_url" | "retry_url" => {
+            ensure!(b.admin(), "forbidden");
+            path = if action == "retry_url" {
+                format!("/v1/url-imports/{}/retry", uid(p, "operation")?)
+            } else {
+                "/v1/url-imports".into()
+            };
+            body = json!({"username":param(p,"username"),"token":param(p,"token")});
+            if action == "import_url" {
+                body["source_url"] = json!(param(p, "source_url"));
+                body["name"] = json!(param(p, "name"));
+                if !param(p, "clone_name").is_empty() {
+                    body["clone_name"] = json!(param(p, "clone_name"));
+                }
+            }
+        }
         "import_repository" => {
             ensure!(b.admin(), "forbidden");
             let upload = uid(p, "upload_id")?;
@@ -1168,6 +1294,8 @@ pub fn action(b: &Browser, p: &Params) -> Result<String> {
             "purge",
             "export",
             "import_repository",
+            "import_url",
+            "retry_url",
         ]
         .contains(&action)
         {

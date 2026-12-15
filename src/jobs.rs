@@ -299,6 +299,7 @@ pub fn tick(shared: &Shared) -> Result<()> {
     let selected = {
         let mut core = shared.lock().unwrap();
         core.reap()?;
+        core.import_credentials.retain(|_, c| c.expires > now());
         if core.shutting_down {
             return Ok(());
         }
@@ -328,6 +329,9 @@ pub fn tick(shared: &Shared) -> Result<()> {
                 if busy {
                     continue;
                 }
+            }
+            if crate::pulls::pending(&core.db, &repo)? {
+                continue;
             }
             let affected = core
                 .sessions
@@ -360,6 +364,10 @@ pub fn tick(shared: &Shared) -> Result<()> {
                     (bytes as u64).saturating_mul(4)
                 }
                 "provision" => 1 << 20,
+                "url-import" => repository
+                    .quota_bytes
+                    .min(core.cfg.max_receive_pack_bytes)
+                    .saturating_mul(6),
                 _ => 0,
             };
             // Purge is the only destructive job and only releases storage. Applying
@@ -424,7 +432,7 @@ pub fn tick(shared: &Shared) -> Result<()> {
         match outcome {
             Ok(artifact) => {
                 let state = match kind.as_str() {
-                    "provision" | "import" | "unarchive" => "active",
+                    "provision" | "import" | "url-import" | "unarchive" => "active",
                     "archive" | "restore" => "archived",
                     "delete" => "deleted",
                     "purge" => "purged",
@@ -447,6 +455,10 @@ pub fn tick(shared: &Shared) -> Result<()> {
                     )?;
                 }
                 if kind == "purge" {
+                    tx.execute(
+                        "DELETE FROM pull_requests WHERE repository_id=?",
+                        [&repo.id],
+                    )?;
                     // The tombstone keeps identity, display name and route. Code,
                     // bytes and export/staging artifacts are already gone.
                     tx.execute(
@@ -545,6 +557,10 @@ fn execute(
     shared: &Shared,
 ) -> Result<Option<String>> {
     match kind {
+        "url-import" => {
+            let (repo, upload) = crate::url_import::execute(cfg, op, repo, shared)?;
+            execute(cfg, op, "import", &repo, Some(&upload), shared)
+        }
         "provision" | "import" => {
             let path = cfg.repo(&repo.id)?;
             if path.exists() {
@@ -635,7 +651,12 @@ fn execute(
                 git::allocated(&stage)? <= repo.quota_bytes,
                 "repository quota exceeded"
             );
-            git::publish(cfg, repo, &stage)?;
+            // Check URL-import authority again after native analysis, and keep
+            // policy mutations serialized through the small atomic publication.
+            git::prepare_publication(cfg, repo, &stage)?;
+            let core = shared.lock().unwrap();
+            crate::url_import::authorize(&core, op, &repo.id)?;
+            git::publish_prepared(cfg, repo, &stage)?;
             Ok(None)
         }
         "archive" | "delete" | "restore" | "unarchive" => {
@@ -692,6 +713,14 @@ fn execute(
             Ok(None)
         }
         "purge" => {
+            let has_source: bool = shared.lock().unwrap().db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM url_imports WHERE repository_id=?)",
+                [&repo.id],
+                |r| r.get(0),
+            )?;
+            if has_source {
+                crate::url_import::purge(cfg, &repo.id)?;
+            }
             // Collect every artifact owned by this repository before removing any
             // bytes. New export chunks are denied from the committed intent; a
             // chunk already being served is not drained or recalled.
@@ -714,6 +743,10 @@ fn execute(
                 (operations, uploads)
             };
             for (operation, kind) in operations {
+                if kind == "url-import" {
+                    // Also covers a receipt interrupted before registration.
+                    git::remove_owned_dir(&cfg.data_root.join("uploads"), &operation)?;
+                }
                 if kind == "export" {
                     git::remove_owned_dir(&cfg.data_root.join("exports"), &operation)?;
                 }
@@ -797,6 +830,12 @@ fn error_code(error: &anyhow::Error) -> &'static str {
         }
     }
     match error.to_string().as_str() {
+        "source_credentials_required" => "source_credentials_required",
+        "source_address_blocked" => "source_address_blocked",
+        "source_authorization_changed" => "source_authorization_changed",
+        "source_fetch_failed" => "source_fetch_failed",
+        "source_fetch_unavailable" | "source_purge_failed" => "source_worker_unavailable",
+        "source_receipt_incomplete" => "source_receipt_incomplete",
         "default_branch_missing" => "default_branch_missing",
         "checksum mismatch" | "bundle checksum mismatch" => "checksum_mismatch",
         "bundle ref manifest mismatch" | "import ref mismatch" => "ref_manifest_mismatch",
