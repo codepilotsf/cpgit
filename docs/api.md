@@ -70,7 +70,9 @@ which are retained indefinitely as the minimal receipt for an irreversible
 action. Replaying a purge key returns the stored `202` even if that operation has
 since failed; callers must poll the operation rather than treat the replay as
 success. Token creation rejects idempotency keys so its plaintext secret is never
-persisted in a replay record.
+persisted in a replay record. Permanent purge clears the contents of other
+repository receipts. Their keys and digests remain for the retry window, so an
+old create request returns 404 instead of creating another repository.
 
 `admin` token scope works only for a service-admin identity. `read` and `manage`
 scopes are intersected with the user's current repository role and optional
@@ -92,6 +94,30 @@ without an authorized download chunk; a chunk refreshes that idle lease. This is
 a conservative extension of the plan's completion-based expiry to protect long
 downloads. Staging/import artifacts are retained for explicit operator inspection
 and retry, not removed merely because they are old.
+
+## Admission limits
+
+A 429 response means the caller should wait before retrying. Keep the original
+idempotency key. Successful replays consume no additional quota.
+
+- A user can have 16 active SSH keys and register eight in a rolling hour.
+  Revocation keeps the fingerprint reserved. A repository can reserve 32
+  clone names in total and can switch back to any of its own retired names.
+- The job queue admits 256 pending or running jobs, up to four per repository
+  and 16 ordinary jobs per initiating user. Only one export can be outstanding
+  per repository. The scheduler skips denied or blocked work and prefers
+  another repository after each selection.
+- Daily metadata budgets apply separately to management, replay receipts, Git
+  sessions and ref intents, pull requests including automatic closures, and
+  download audit rows. Each class allows 32 MiB per user and 128 MiB per
+  repository in estimated costs, including fixed per-record allowances.
+  Counters renew at UTC midnight and survive restarts. A rejected write rolls
+  back its charge. Completion and recovery use the original admission.
+  Emergency controls and purge have separate admission rules.
+- Rejected management and SSH admissions record up to 1,024 denials per
+  user per family per UTC day, subject to storage headroom. Excess requests
+  remain denied. These limits do not expire existing audit history or bound
+  total disk use across days. Monitor the policy volume and its hard quota.
 
 ## Clone names and URLs
 
@@ -187,7 +213,7 @@ The retained tombstone is the UUID row, display name, lifecycle `purged`, versio
 its idempotency record. No repository objects or working data remain. Purged
 repositories are omitted from `/v1/repositories` (including
 `include_deleted=true`); the detail route still returns the tombstone to an
-authorized caller. Restore, exports, maintenance, metadata/membership edits, and
+authorized service administrator. Restore, exports, maintenance, metadata/membership edits, and
 all named/UUID SSH access stay denied permanently. Reserved clone names are never
 reassigned.
 

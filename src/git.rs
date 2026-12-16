@@ -43,6 +43,7 @@ pub fn command(cfg: &Config) -> Command {
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_ATTR_NOSYSTEM", "1")
+        .env("GIT_NO_LAZY_FETCH", "1")
         .env("GIT_TERMINAL_PROMPT", "0");
     cmd.env("GITSVC_STORAGE_ROOT", &cfg.data_root)
         .env(
@@ -74,6 +75,20 @@ pub fn command(cfg: &Config) -> Command {
         "receive.fsckObjects=true".into(),
         "transfer.fsckObjects=true".into(),
         "protocol.allow=never".into(),
+        "protocol.ext.allow=never".into(),
+        "protocol.file.allow=never".into(),
+        "protocol.http.allow=never".into(),
+        "protocol.https.allow=never".into(),
+        "protocol.ssh.allow=never".into(),
+        "protocol.git.allow=never".into(),
+        "core.sshCommand=/bin/false".into(),
+        "core.alternateRefsCommand=/bin/false".into(),
+        "core.askPass=/bin/false".into(),
+        "core.pager=/bin/false".into(),
+        "credential.helper=".into(),
+        "transfer.unpackLimit=1".into(),
+        "receive.unpackLimit=1".into(),
+        "fetch.unpackLimit=1".into(),
         format!("pack.threads={}", cfg.git_pack_threads),
         format!("pack.windowMemory={}", cfg.git_pack_window_memory_bytes),
         format!("pack.deltaCacheSize={}", cfg.git_delta_cache_bytes),
@@ -110,11 +125,18 @@ pub fn limits(cmd: &mut Command, seconds: u64) {
         });
     }
 }
-pub fn capture(
+pub fn capture(cmd: Command, input: Option<&[u8]>, seconds: u64, cap: usize) -> Result<Vec<u8>> {
+    capture_guarded(cmd, input, seconds, cap, || Ok(()))
+}
+
+/// Serialize launch with policy changes, then recheck while Git runs without
+/// holding the policy mutex across long work or pipe I/O.
+pub(crate) fn capture_guarded<G>(
     mut cmd: Command,
     input: Option<&[u8]>,
     seconds: u64,
     cap: usize,
+    guard: impl Fn() -> Result<G>,
 ) -> Result<Vec<u8>> {
     let env = cmd
         .get_envs()
@@ -149,7 +171,10 @@ pub fn capture(
     })
     .stdout(Stdio::piped())
     .stderr(Stdio::piped());
-    let mut child = cmd.spawn().context("start native Git")?;
+    let mut child = {
+        let _guard = guard()?;
+        cmd.spawn().context("start native Git")?
+    };
     let overflow = Arc::new(AtomicBool::new(false));
     let out = child.stdout.take().unwrap();
     let err = child.stderr.take().unwrap();
@@ -186,6 +211,7 @@ pub fn capture(
     });
     let start = Instant::now();
     let mut exceeded = false;
+    let mut cancelled = None;
     let mut last_storage_check = Instant::now();
     loop {
         let mut info = std::mem::MaybeUninit::<libc::siginfo_t>::zeroed();
@@ -211,6 +237,14 @@ pub fn capture(
             }
         }
         if last_storage_check.elapsed() > Duration::from_millis(200) {
+            if cancelled.is_none()
+                && let Err(error) = guard()
+            {
+                cancelled = Some(error);
+                unsafe {
+                    libc::kill(-(child.id() as i32), libc::SIGKILL);
+                }
+            }
             if let Some(root) = &work_root
                 && !allocated_scan(root, true).is_ok_and(|bytes| bytes <= work_bytes)
             {
@@ -251,6 +285,9 @@ pub fn capture(
         .join()
         .map_err(|_| anyhow::anyhow!("Git output worker failed"))??;
     let _ = stderr.join();
+    if let Some(error) = cancelled {
+        return Err(error);
+    }
     ensure!(
         !exceeded && !overflow.load(Ordering::SeqCst),
         "Git analysis limit exceeded"
@@ -541,12 +578,87 @@ pub fn verify_identity(cfg: &Config, repo: &Repository) -> Result<PathBuf> {
         ensure!(!m.file_type().is_symlink(), "unsafe repository entry");
     }
     ensure!(
-        !path.join("objects/info/alternates").exists() && !path.join("shallow").exists(),
+        !path.join("objects/info/alternates").try_exists()?
+            && !path.join("shallow").try_exists()?
+            && !path.join("commondir").try_exists()?
+            && !path.join("config.worktree").try_exists()?,
         "unsupported object store"
     );
+    verify_safe_config(&path)?;
     Ok(path)
 }
+/// Reject any repository-local Git configuration outside the fixed bare-repo allowlist.
+/// Prevents restored or modified local config from enabling promisor remotes, includes,
+/// hooks, fsmonitor, or arbitrary command execution keys.
+fn verify_safe_config(repo_path: &Path) -> Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
+        .open(repo_path.join("config"))?;
+    let meta = file.metadata()?;
+    ensure!(
+        meta.is_file() && meta.nlink() == 1 && meta.len() <= 16384,
+        "unsafe repository config"
+    );
+    let mut text = String::new();
+    file.take(16385).read_to_string(&mut text)?;
+    ensure!(text.len() <= 16384, "unsafe repository config");
+    let mut section: Option<String> = None;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+            continue;
+        }
+        ensure!(!line.ends_with('\\'), "unsafe repository config");
+        if let Some(inner) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+            let name = inner.trim();
+            ensure!(
+                !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'),
+                "unsafe repository config section"
+            );
+            section = Some(name.to_ascii_lowercase());
+            continue;
+        }
+        let sec = section.as_deref().context("unsafe repository config")?;
+        let (key, value) = line.split_once('=').context("unsafe repository config")?;
+        let key = key.trim().to_ascii_lowercase();
+        let allowed = matches!(
+            (sec, key.as_str()),
+            (
+                "core",
+                "repositoryformatversion"
+                    | "filemode"
+                    | "bare"
+                    | "sharedrepository"
+                    | "logallrefupdates"
+                    | "ignorecase"
+                    | "precomposeunicode"
+                    | "symlinks"
+            ) | ("extensions", "objectformat")
+                | ("gc", "auto")
+                | ("maintenance", "auto")
+                | (
+                    "receive",
+                    "fsckobjects" | "denycurrentbranch" | "denynonfastforwards"
+                )
+        );
+        ensure!(
+            allowed && value.trim().bytes().all(|b| b.is_ascii_alphanumeric()),
+            "unsafe repository config key"
+        );
+    }
+    Ok(())
+}
 pub fn initialize(cfg: &Config, repo: &Repository, operation: &str) -> Result<PathBuf> {
+    initialize_guarded(cfg, repo, operation, || Ok(()))
+}
+pub(crate) fn initialize_guarded<G>(
+    cfg: &Config,
+    repo: &Repository,
+    operation: &str,
+    guard: impl Fn() -> Result<G>,
+) -> Result<PathBuf> {
     ensure!(crate::valid_id(operation), "invalid operation ID");
     let stage = cfg.data_root.join("staging").join(operation);
     if stage.exists() {
@@ -569,8 +681,11 @@ pub fn initialize(cfg: &Config, repo: &Repository, operation: &str) -> Result<Pa
         // A known incomplete service-created stage may be rebuilt, but never a published repository.
         fs::remove_dir_all(&stage)?;
     }
-    fs::create_dir(&stage)?;
-    fs::write(stage.join("gitsvc-id"), &repo.id)?;
+    {
+        let _guard = guard()?;
+        fs::create_dir(&stage)?;
+        fs::write(stage.join("gitsvc-id"), &repo.id)?;
+    }
     let mut cmd = command(cfg);
     cmd.arg("init")
         .arg("--bare")
@@ -581,7 +696,7 @@ pub fn initialize(cfg: &Config, repo: &Repository, operation: &str) -> Result<Pa
             cfg.data_root.join("empty-template").display()
         ))
         .arg(&stage);
-    capture(cmd, None, 30, 4096)?;
+    capture_guarded(cmd, None, 30, 4096, &guard)?;
     // No imported configuration, hooks, alternates or remote credentials survive initialization.
     for (name, value) in [
         ("gc.auto", "0"),
@@ -590,7 +705,11 @@ pub fn initialize(cfg: &Config, repo: &Repository, operation: &str) -> Result<Pa
         ("receive.denyCurrentBranch", "ignore"),
         ("core.logAllRefUpdates", "true"),
     ] {
-        run(cfg, &stage, &["config", name, value])?;
+        let mut cmd = command(cfg);
+        cmd.arg("--git-dir")
+            .arg(&stage)
+            .args(["config", name, value]);
+        capture_guarded(cmd, None, cfg.receive_timeout_seconds, 4096, &guard)?;
     }
     Ok(stage)
 }
@@ -706,12 +825,49 @@ pub fn parse_updates(input: &str, format: &str, max: usize) -> Result<Vec<RefUpd
     ensure!(!out.is_empty(), "empty ref update set");
     Ok(out)
 }
+fn check_object_batch(cfg: &Config, sizes: &[u8]) -> Result<()> {
+    let mut count = 0usize;
+    for line in std::str::from_utf8(sizes)?.lines() {
+        if line.is_empty() {
+            continue;
+        }
+        count += 1;
+        ensure!(count <= cfg.max_objects, "too many objects");
+        let f: Vec<_> = line.split(' ').collect();
+        ensure!(f.len() == 3, "object missing");
+        let size: u64 = f[2].parse()?;
+        if f[1] == "blob" {
+            ensure!(size <= cfg.max_blob_bytes, "blob exceeds configured limit");
+        }
+    }
+    Ok(())
+}
 pub fn check_objects(
     cfg: &Config,
     path: &Path,
     updates: &[RefUpdate],
     quarantine: Option<&Path>,
 ) -> Result<()> {
+    if let Some(q) = quarantine {
+        // Inspect every object physically present in the quarantine (including unreachable
+        // objects, even on delete-only pushes) without consulting repository alternates.
+        let mut all = command(cfg);
+        all.arg("--git-dir")
+            .arg(path)
+            .args([
+                "cat-file",
+                "--batch-all-objects",
+                "--batch-check=%(objectname) %(objecttype) %(objectsize)",
+            ])
+            .env("GIT_OBJECT_DIRECTORY", q);
+        let q_sizes = capture(
+            all,
+            None,
+            60,
+            cfg.max_objects.saturating_mul(100).max(65536),
+        )?;
+        check_object_batch(cfg, &q_sizes)?;
+    }
     let mut cmd = command(cfg);
     cmd.arg("--git-dir").arg(path).args([
         "rev-list",
@@ -753,37 +909,23 @@ pub fn check_objects(
             .env("GIT_ALTERNATE_OBJECT_DIRECTORIES", path.join("objects"));
     }
     let sizes = capture(cmd, Some(&out), 60, cfg.max_objects.saturating_mul(100))?;
-    for line in std::str::from_utf8(&sizes)?.lines() {
-        let f: Vec<_> = line.split(' ').collect();
-        ensure!(f.len() == 3, "object missing");
-        let size: u64 = f[2].parse()?;
-        if f[1] == "blob" {
-            ensure!(size <= cfg.max_blob_bytes, "blob exceeds configured limit");
-        }
-    }
+    check_object_batch(cfg, &sizes)?;
     Ok(())
 }
 pub fn require_no_lfs(cfg: &Config, path: &Path) -> Result<()> {
-    // Inspect small blobs in the entire reachable graph, including old commits.
-    let objects = run(
-        cfg,
-        path,
-        &["rev-list", "--objects", "--all", "--no-object-names"],
-    )?;
-    ensure!(
-        objects
-            .split(|b| *b == b'\n')
-            .filter(|s| !s.is_empty())
-            .count()
-            <= cfg.max_objects,
-        "import object limit"
-    );
+    // Fresh imports have no pre-existing objects. Check the whole store,
+    // including any extra objects supplied alongside the advertised refs.
     let mut cmd = command(cfg);
     cmd.arg("--git-dir").arg(path).args([
         "cat-file",
+        "--batch-all-objects",
         "--batch-check=%(objectname) %(objecttype) %(objectsize)",
     ]);
-    let sizes = capture(cmd, Some(&objects), 60, cfg.max_objects.saturating_mul(100))?;
+    let sizes = capture(cmd, None, 60, cfg.max_objects.saturating_mul(100))?;
+    ensure!(
+        std::str::from_utf8(&sizes)?.lines().count() <= cfg.max_objects,
+        "import object limit"
+    );
     let mut small = Vec::new();
     for line in std::str::from_utf8(&sizes)?.lines() {
         let f: Vec<_> = line.split(' ').collect();

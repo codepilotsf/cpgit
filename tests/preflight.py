@@ -26,4 +26,9 @@ with tempfile.TemporaryDirectory(prefix='cpgit-preflight-') as tmp:
     inventory=json.loads((accepted/'inventory.json').read_text())
     assert inventory['largest_blob_bytes']==2048 and inventory['supported_refs']==1
     run(['git','--git-dir='+str(repo/'.git'),'bundle','verify',accepted/'bundle'])
+    run(['git','-C',repo,'config','remote.origin.promisor','true'])
+    refused=tmp/'partial'
+    result=subprocess.run([*helper,refused,'--name','Fixture'],capture_output=True,text=True)
+    assert result.returncode and 'unsupported source repository configuration' in result.stderr
+    assert not refused.exists()
     print('PASS: source preflight rejects oversized objects before writing an artifact and verifies allowed bundles')

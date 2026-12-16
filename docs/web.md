@@ -26,7 +26,7 @@ Repository creation has one toolbar action, **New repository**. Its **Import
 from URL** path supports public/private HTTPS sources with a temporary token;
 bundle upload remains under **Import a bundle** for advanced transfer/recovery.
 See [URL import](url-import.md) for worker setup, limits and retries. The
-current binary migrates the database to [schema 7](pull-requests.md).
+current binary migrates the database to [schema 8](pull-requests.md).
 The original public preview archive predates URL imports and pull requests.
 
 The interface uses email one-time codes and administrator-created accounts. There
@@ -100,7 +100,16 @@ process binds `127.0.0.1:8080`, and the public origin remains
 `https://git.example.com`. Configure the existing proxy to terminate HTTPS,
 preserve the original `Host`, and forward to that loopback listener. Forwarded
 headers never change application origin, security policy or authorization. Give
-this application its own host; production session cookies are host-scoped.
+this application its own host. Production session cookies are host-scoped.
+
+Before exposing proxy mode, buffer request bodies with a size and time limit,
+limit concurrent connections by source, and throttle POSTs to `/login` and
+`/login/verify` by the actual visitor IP at the proxy. Start with three code
+requests per address per hour and allow five verification attempts per request.
+Adjust for shared networks. Test the limits from separate sources before
+launch. CP Git sees a loopback peer here and ignores forwarded IP headers.
+The browser nonce limit below supplements this control. A new browser can
+obtain another nonce.
 
 The web process rejects a Host that differs from the configured public origin.
 POSTs also require an exact matching Origin and a CSRF token. Its upstream HTTP
@@ -162,11 +171,19 @@ silently recreated account is available.
 ## Authentication behavior
 
 - Eight-digit cryptographically generated codes expire after ten minutes, allow
-  five guesses and work once. Replacement codes invalidate earlier ones.
-- Known accounts receive at most six code deliveries/hour, with thirty submitted
-  guesses/hour per identity and a service-wide 300 request/hour bound. Account
+  five guesses and work once. Requesting a code in another browser leaves an
+  existing challenge usable. A successful login invalidates all pending codes.
+- Known accounts receive at most six codes per UTC hour. Each code has its
+  own five attempts, including across the hour boundary. No other browser's
+  challenge can spend them. The service accepts up to 300 requests/hour. Account
   throttling and unknown/disabled addresses return the same generic response.
-- SMTP is queued outside the policy mutex, with four delivery workers. Delivery
+- Built-in HTTPS limits a peer IP to 30 code requests per hour and three
+  for the same email address per hour. Proxy mode uses the browser nonce
+  for these additional counters.
+  The service checks them before charging the account or service. Verification
+  of an expired, exhausted or undelivered challenge spends no further guesses.
+- SMTP runs outside the policy mutex, with four delivery workers. A busy mail
+  pool returns HTTP 429 before account lookup or challenge issuance. Delivery
   failure leaves the code unusable and does not expose provider diagnostics to
   the browser. Inspect private service logs/configuration if codes do not arrive.
 - Only hashes of challenge handles, codes and browser session secrets are stored.

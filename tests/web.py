@@ -204,6 +204,11 @@ def fixture(root,preview=False):
                 assert s.request('GET','/v1/storage')['reserved_bytes']==len(payload)-128
         owner.upload('chunk',{'upload_id':upload,'offset':0,'data':base64.b64encode(b'wrong').decode()},409)
         owner.upload('finish',{'upload_id':upload});owner.upload('finish',{'upload_id':upload})
+        other=s.request('POST','/v1/users',{'display_name':'Second operator'})['id']
+        s.request('PATCH','/v1/users/'+other,{'service_admin':True},version=1)
+        other_token=s.request('POST','/v1/tokens',{'user_id':other,'scopes':['admin']})['token']
+        s.api('POST','/v1/imports',{'upload_id':upload},token=other_token,key=str(uuid.uuid4()),expected=404)
+        s.api('POST','/v1/uploads',{'upload_id':upload,'manifest':manifest},token=other_token,expected=409)
         # URL import is the primary browser flow, nested under New repository.
         assert 'href="/repositories/import"' not in owner.page('/repositories')
         assert 'Import from URL' in owner.page('/repositories/new')

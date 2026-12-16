@@ -46,6 +46,7 @@ max_blob_bytes = 4096
 max_receive_pack_bytes = 65536
 default_repository_bytes = 10485760
 receive_timeout_seconds = 30
+git_idle_seconds = 5
 ''')
         bootstrap = json.loads(self.cli('init').stdout)
         self.operator = bootstrap['user_id']
@@ -175,6 +176,16 @@ def integration(root):
         limited=s.request('POST','/v1/tokens',{'user_id':outsider,'scopes':['read']})['token']
         s.api('GET','/v1/repositories/'+repo,token=limited,expected=404)
         s.api('GET','/v1/repositories/'+str(uuid.uuid4()),token=limited,expected=404)
+        with sqlite3.connect(root/'data/control/service.sqlite3') as db:
+            db.execute("UPDATE admission_usage SET used=? WHERE class='receipt:user' AND subject=?",(32<<20,s.operator))
+            assert db.total_changes==1
+        patch={'name':'not committed'}
+        meta=s.request('GET','/v1/repositories/'+repo)
+        s.api('PATCH','/v1/repositories/'+repo,patch,version=meta['version'],key='over-budget',expected=429)
+        assert s.request('GET','/v1/repositories/'+repo)['name']==meta['name']
+        with db:
+            db.execute("UPDATE admission_usage SET day=day-1 WHERE class='receipt:user' AND subject=?",(s.operator,))
+        db.close()
         print('PASS: policy, duplicate keys, versions, idempotency, private metadata',flush=True)
 
         # Rootless sshd uses the host account's existing login shell. The generated
@@ -231,6 +242,11 @@ LogLevel VERBOSE
         target=getpass.getuser()+'@127.0.0.1'
         def ssh(key,command,ok=True):return run([*options,'-i',key,target,command],ok=ok)
         probe=ssh(wpath,'',ok=True)
+        # A live wrapper alone must not renew the only global receive slot.
+        with subprocess.Popen([*options,'-i',str(wpath),target,"git-receive-pack 'disposable.git'"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE) as idle:
+            assert idle.stdout.read(4)
+            assert idle.wait(timeout=12) != 0
+        print('PASS: idle receive expires before the absolute deadline',flush=True)
         for bad in ['id','git-upload-pack ../../etc/passwd','git-upload-pack \'repos/'+repo+'.git\'; id','git-upload-archive repos/'+repo+'.git','git-receive-pack /etc/passwd']:
             ssh(wpath,bad,ok=False)
         env=os.environ.copy()
@@ -241,7 +257,21 @@ LogLevel VERBOSE
         work=root/'work';run(['git','init','-b','main',work]);run(['git','config','user.name','Test'],cwd=work);run(['git','config','user.email','test@example.invalid'],cwd=work)
         (work/'file').write_text('first\n');run(['git','add','.'],cwd=work);run(['git','commit','-m','first'],cwd=work)
         run(['git','remote','add','origin',url],cwd=work)
-        run(['git','push','origin','main'],cwd=work,env=git_env(wpath))
+        # Simulate a quiet server-side delay after receiving the complete pack
+        # but before the real hook contacts the daemon. Keep the real hook.
+        pre=root/'hooks/pre-receive'
+        assert pre.readlink()==BIN
+        pre.unlink()
+        try:
+            pre.write_text(f"#!/usr/bin/python3\nimport os,time\ntime.sleep(7)\nos.execv({str(BIN)!r},['pre-receive'])\n")
+            pre.chmod(0o755)
+            run(['git','push','--quiet','origin','main'],cwd=work,env=git_env(wpath))
+        finally:
+            pre.unlink(missing_ok=True)
+            pre.symlink_to(BIN)
+        print('PASS: server processing beyond the idle limit preserves the push',flush=True)
+        bare=root/'data/repos'/repo[:2]/(repo+'.git')
+        assert list((bare/'objects/pack').glob('*.pack'))
         run(['git','tag','-a','v1','-m','annotated'],cwd=work)
         run(['git','push','origin','v1'],cwd=work,env=git_env(wpath))
         run(['git','clone',url,root/'reader-clone'],env=git_env(rpath))
@@ -579,8 +609,11 @@ LogLevel VERBOSE
 
         # Permanent purge: service-admin only, exact current display name, strict
         # fields, expected version, durable idempotent operation and no residual bytes.
-        purge_target=s.provision('Purge target')
-        s.acl(purge_target,[(reader,'reader')])
+        create_body={'name':'Purge target'}
+        purge_create=s.request('POST','/v1/repositories',create_body,key='create-then-purge')
+        s.wait(purge_create['operation_id'])
+        purge_target=purge_create['repository_id']
+        s.acl(purge_target,[(reader,'admin')])
         purge_meta=s.request('GET','/v1/repositories/'+purge_target)
         purge_url=f'ssh://{target}:{port}/{purge_meta["clone_name"]}.git'
         run(['git','ls-remote',purge_url],env=git_env(rpath))
@@ -606,6 +639,12 @@ LogLevel VERBOSE
         assert s.request('POST',purge_route,purge_body,version=purge_meta['version'],key=purge_key)==purge
         s.api('POST',purge_route,{'confirm_name':'Different'},version=purge_meta['version'],key=purge_key,expected=409)
         s.wait(purge['operation_id'])
+        s.api('GET','/v1/repositories/'+purge_target,token=reader_manage,expected=404)
+        s.api('GET','/v1/operations/'+purge['operation_id'],token=reader_manage,expected=404)
+        s.api('GET','/v1/operations/'+export_op,expected=404)
+        with sqlite3.connect(root/'data/control/service.sqlite3') as db:
+            assert db.execute('SELECT COUNT(*) FROM memberships WHERE repository_id=?',(purge_target,)).fetchone()==(0,)
+        s.api('POST','/v1/repositories',create_body,key='create-then-purge',expected=404)
         purged=s.request('GET','/v1/repositories/'+purge_target)
         assert purged['state']=='purged' and purged['measured_bytes']==0 and purged['purged_at']
         assert not purge_path.exists() and not export_path.exists()
@@ -674,7 +713,10 @@ LogLevel VERBOSE
         parked_meta=s.request('GET','/v1/repositories/'+parked)
         with (root/'data/locks'/(parked+'.lock')).open('rb') as held_lock:
             fcntl.flock(held_lock,fcntl.LOCK_EX)
-            parked_export=s.request('POST',f'/v1/repositories/{parked}/exports',key=str(uuid.uuid4()))['operation_id']
+            export_key=str(uuid.uuid4())
+            parked_export=s.request('POST',f'/v1/repositories/{parked}/exports',key=export_key)['operation_id']
+            assert s.request('POST',f'/v1/repositories/{parked}/exports',key=export_key)['operation_id']==parked_export
+            s.api('POST',f'/v1/repositories/{parked}/exports',key=str(uuid.uuid4()),expected=429)
             s.stop()
             with sqlite3.connect(root/'data/control/service.sqlite3') as db:
                 db.execute("UPDATE operations SET phase='waiting_for_storage' WHERE id=? AND status='pending'",(parked_export,))

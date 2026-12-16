@@ -69,6 +69,12 @@ pub fn stage(cfg: &Config, bundle: &Path, manifest: &Path) -> Result<Value> {
 pub fn register(core: &mut Core, body: &Value) -> Result<Value> {
     let upload = body["upload_id"].as_str().context("invalid_input")?;
     ensure!(crate::valid_id(upload), "invalid_input");
+    let owned_elsewhere: bool = core.db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM web_uploads WHERE id=?) OR EXISTS(SELECT 1 FROM url_imports WHERE operation_id=?)",
+        params![upload, upload],
+        |r| r.get(0),
+    )?;
+    ensure!(!owned_elsewhere, "conflict");
     let manifest: Manifest = serde_json::from_value(body["manifest"].clone())
         .map_err(|_| anyhow::anyhow!("invalid_input"))?;
     validate_manifest(&core.cfg, &manifest).map_err(|_| anyhow::anyhow!("invalid_input"))?;
@@ -131,6 +137,20 @@ pub fn request_import(
 ) -> Result<Value> {
     ensure!(caller.admin, "forbidden");
     let upload = body["upload_id"].as_str().context("invalid_input")?;
+    let web_upload: Option<(String, bool)> = core
+        .db
+        .query_row(
+            "SELECT user_id,finished FROM web_uploads WHERE id=?",
+            [upload],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    ensure!(
+        web_upload
+            .as_ref()
+            .is_none_or(|(owner, finished)| owner == &caller.user_id && *finished),
+        "not_found"
+    );
     let (manifest, consumed): (String, Option<String>) = core
         .db
         .query_row(
@@ -205,6 +225,12 @@ pub fn recover(shared: &Shared) -> Result<()> {
             .collect::<std::result::Result<Vec<_>, _>>()?
     };
     let tx = core.db.transaction()?;
+    // A restarted daemon has no live handle for any prior wrapper. Preserve
+    // the reason for the fence through lifecycle jobs that allow readers.
+    tx.execute(
+        "UPDATE sessions SET status='owner_lost' WHERE ended_at IS NULL",
+        [],
+    )?;
     for repo in old {
         tx.execute("UPDATE repositories SET barrier='all' WHERE id=?", [&repo])?;
         store::bump(&tx)?;
@@ -295,6 +321,51 @@ pub fn recover(shared: &Shared) -> Result<()> {
     }
     Ok(())
 }
+fn job_denied(db: &rusqlite::Connection, op: &str, repo: &str) -> Result<bool> {
+    if store::denied(db, "repository", repo)? {
+        return Ok(true);
+    }
+    let actor: Option<String> = db
+        .query_row(
+            "SELECT actor FROM operation_actors WHERE operation_id=?",
+            [op],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match actor {
+        Some(user) => store::denied(db, "user", &user),
+        None => Ok(false), // Pre-upgrade jobs without a recorded actor.
+    }
+}
+
+fn job_guard<'a>(
+    shared: &'a Shared,
+    op: &str,
+    repo: &str,
+) -> Result<std::sync::MutexGuard<'a, Core>> {
+    let core = shared.lock().unwrap();
+    ensure!(!job_denied(&core.db, op, repo)?, "operation_denied");
+    Ok(core)
+}
+fn check_job(shared: &Shared, op: &str, repo: &str) -> Result<()> {
+    job_guard(shared, op, repo).map(drop)
+}
+
+// Only for the current, unpublished export attempt. A retry and a revoked
+// attempt use the same ownership check. Completed artifacts keep their lease.
+fn reset_export(cfg: &Config, op: &str) -> Result<()> {
+    ensure!(crate::valid_id(op), "invalid export ID");
+    let dest = cfg.data_root.join("exports").join(op);
+    if dest.try_exists()? {
+        ensure!(
+            fs::read_to_string(dest.join("gitsvc-operation"))? == op,
+            "unrecognized export"
+        );
+        git::remove_owned_dir(&cfg.data_root.join("exports"), op)?;
+    }
+    Ok(())
+}
+
 pub fn tick(shared: &Shared) -> Result<()> {
     let selected = {
         let mut core = shared.lock().unwrap();
@@ -304,8 +375,10 @@ pub fn tick(shared: &Shared) -> Result<()> {
             return Ok(());
         }
         core.cfg.verify_volume()?;
-        let pending = {
-            let mut stmt=core.db.prepare("SELECT id,kind,repository_id,artifact FROM operations WHERE status='pending' ORDER BY created_at,id LIMIT 100")?;
+        let mut pending = {
+            let mut stmt = core.db.prepare(
+                "SELECT id,kind,repository_id,artifact FROM operations WHERE status='pending' ORDER BY created_at,id",
+            )?;
             stmt.query_map([], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
@@ -316,8 +389,16 @@ pub fn tick(shared: &Shared) -> Result<()> {
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?
         };
+        // Prefer another repository over the one that just ran so no single
+        // repository can starve other tenants' pending operations.
+        if let Some(prev) = &core.last_job_repo {
+            pending.sort_by_key(|item| &item.2 == prev);
+        }
         let mut selected = None;
         for (op, kind, repo, artifact) in pending {
+            if kind != "url-import" && job_denied(&core.db, &op, &repo)? {
+                continue;
+            }
             if kind == "purge" {
                 // Never delete while another durable job could still touch this
                 // repository. The lone purge intent waits for every sibling job.
@@ -415,6 +496,7 @@ pub fn tick(shared: &Shared) -> Result<()> {
                 params![now(), i64::try_from(budget)?, op],
             )?;
             core.job_reservation = budget;
+            core.last_job_repo = Some(repo.clone());
             let mut cfg = core.cfg.clone();
             cfg.job_deadline = Some(
                 std::time::Instant::now()
@@ -429,6 +511,45 @@ pub fn tick(shared: &Shared) -> Result<()> {
         let outcome = execute(&cfg, &op, &kind, &repo, artifact.as_deref(), shared);
         let mut core = shared.lock().unwrap();
         let tx = core.db.transaction()?;
+        // Once deletion has completed, record that fact even if a deny
+        // arrived during the last removal. Never replay irreversible work.
+        let deferred = outcome
+            .as_ref()
+            .is_err_and(|e| e.to_string() == "operation_denied")
+            || ((outcome.is_ok() || kind == "export")
+                && !matches!(kind.as_str(), "purge" | "url-import")
+                && job_denied(&tx, &op, &repo.id)?);
+        if deferred {
+            if kind == "export" {
+                reset_export(&cfg, &op)?;
+            }
+            // A sibling that was already running when purge committed must
+            // not re-enter the queue behind its fence.
+            let cancelled = kind != "purge" && store::purge_fence(&tx, &repo.id)?;
+            let (status, phase, error) = if cancelled {
+                ("failed", "cancelled", Some("superseded_by_purge"))
+            } else {
+                ("pending", "blocked_by_deny", None)
+            };
+            tx.execute("UPDATE operations SET status=?,phase=?,error=?,reserved_bytes=0,updated_at=? WHERE id=?",params![status,phase,error,now(),op])?;
+            store::audit(
+                &tx,
+                "service",
+                &format!("operation.{kind}"),
+                &repo.id,
+                phase,
+                &op,
+                json!({"code":error.unwrap_or("operation_denied")}),
+            )?;
+            tx.commit()?;
+            core.job_reservation = 0;
+            return Ok(());
+        }
+        let owner_lost: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sessions WHERE repository_id=? AND status='owner_lost' AND ended_at IS NULL)",
+            [&repo.id],
+            |r| r.get(0),
+        )?;
         match outcome {
             Ok(artifact) => {
                 let state = match kind.as_str() {
@@ -443,12 +564,10 @@ pub fn tick(shared: &Shared) -> Result<()> {
                     "export" | "maintenance-check" | "maintenance-repack"
                 ) {
                     // A sibling lifecycle completion must never clear the admission
-                    // fence of a committed but unfinished purge intent.
-                    let barrier = if kind != "purge" && store::purge_fence(&tx, &repo.id)? {
-                        Some("all")
-                    } else {
-                        None
-                    };
+                    // fence of a committed purge intent or an owner-lost session.
+                    let keep_all =
+                        (kind != "purge" && store::purge_fence(&tx, &repo.id)?) || owner_lost;
+                    let barrier = keep_all.then_some("all");
                     tx.execute(
                         "UPDATE repositories SET state=?,barrier=?,version=version+1 WHERE id=?",
                         params![state, barrier, repo.id],
@@ -459,15 +578,38 @@ pub fn tick(shared: &Shared) -> Result<()> {
                         "DELETE FROM pull_requests WHERE repository_id=?",
                         [&repo.id],
                     )?;
-                    // The tombstone keeps identity, display name and route. Code,
-                    // bytes and export/staging artifacts are already gone.
+                    tx.execute("DELETE FROM memberships WHERE repository_id=?", [&repo.id])?;
+                    tx.execute("DELETE FROM url_imports WHERE repository_id=?", [&repo.id])?;
+                    tx.execute(
+                        "DELETE FROM uploads WHERE consumed_by IN (SELECT id FROM operations WHERE repository_id=?)",
+                        [&repo.id],
+                    )?;
+                    tx.execute(
+                        "DELETE FROM receive_intents WHERE session_id IN (SELECT id FROM sessions WHERE repository_id=?)",
+                        [&repo.id],
+                    )?;
+                    tx.execute("DELETE FROM sessions WHERE repository_id=?", [&repo.id])?;
+                    tx.execute(
+                        "DELETE FROM admission_usage WHERE subject=? AND class LIKE '%:repo'",
+                        [&repo.id],
+                    )?;
+                    // Erase sibling response metadata, but keep caller/key/digest
+                    // through the normal retry window. A delayed creation retry
+                    // must never provision a second repository after purge.
+                    tx.execute(
+                        "UPDATE idempotency_records SET status=404,response='{}' WHERE json_extract(response,'$.operation_id') IN
+                         (SELECT id FROM operations WHERE repository_id=? AND kind<>'purge')
+                         OR (json_extract(response,'$.id')=? AND json_extract(response,'$.operation_id') IS NULL)",
+                        params![repo.id,repo.id])?;
+                    tx.execute(
+                        "DELETE FROM operations WHERE repository_id=? AND id<>? AND kind<>'purge'",
+                        params![repo.id, op],
+                    )?;
+                    // The tombstone keeps identity, display name, reserved routes,
+                    // audit history and the purge operation/replay record.
                     tx.execute(
                         "UPDATE repositories SET measured_bytes=0,measured_at=?,purged_at=? WHERE id=?",
                         params![now(), now(), repo.id],
-                    )?;
-                    tx.execute(
-                        "UPDATE operations SET artifact=NULL WHERE repository_id=? AND kind='export'",
-                        [&repo.id],
                     )?;
                 }
                 if kind == "set-head" {
@@ -496,8 +638,9 @@ pub fn tick(shared: &Shared) -> Result<()> {
             Err(error) => {
                 let code = error_code(&error);
                 // A failed purge keeps its own fence below; a sibling failure must
-                // not clear an unfinished purge intent either.
-                let fence = kind != "purge" && store::purge_fence(&tx, &repo.id)?;
+                // not clear an unfinished purge intent or an owner-lost barrier either.
+                let keep_all =
+                    (kind != "purge" && store::purge_fence(&tx, &repo.id)?) || owner_lost;
                 tx.execute("UPDATE operations SET status='failed',phase='validation_failed',reserved_bytes=0,error=?,updated_at=? WHERE id=?",params![code,now(),op])?;
                 if kind == "purge" {
                     // Keep the previous lifecycle label but stay fail-closed behind
@@ -513,7 +656,7 @@ pub fn tick(shared: &Shared) -> Result<()> {
                 {
                     tx.execute("UPDATE repositories SET state='error',barrier='all',version=version+1 WHERE id=?",[&repo.id])?;
                 } else if code == "default_branch_missing" {
-                    let barrier = fence.then_some("all");
+                    let barrier = keep_all.then_some("all");
                     tx.execute(
                         "UPDATE repositories SET barrier=?,version=version+1 WHERE id=?",
                         params![barrier, repo.id],
@@ -556,19 +699,21 @@ fn execute(
     artifact: Option<&str>,
     shared: &Shared,
 ) -> Result<Option<String>> {
+    let guard = || job_guard(shared, op, &repo.id);
     match kind {
         "url-import" => {
             let (repo, upload) = crate::url_import::execute(cfg, op, repo, shared)?;
             execute(cfg, op, "import", &repo, Some(&upload), shared)
         }
         "provision" | "import" => {
+            check_job(shared, op, &repo.id)?;
             let path = cfg.repo(&repo.id)?;
             if path.exists() {
                 git::verify_identity(cfg, repo)?;
                 git::run(cfg, &path, &["fsck", "--full", "--strict"])?;
                 return Ok(None);
             }
-            let stage = git::initialize(cfg, repo, op)?;
+            let stage = git::initialize_guarded(cfg, repo, op, guard)?;
             if kind == "import" {
                 let upload = artifact.context("missing upload")?;
                 ensure!(crate::valid_id(upload), "invalid upload");
@@ -600,10 +745,10 @@ fn execute(
                         .arg(&stage)
                         .args(["bundle", "verify"])
                         .arg(&bundle);
-                    git::capture(cmd, None, 60, 65536)?;
+                    git::capture_guarded(cmd, None, 60, 65536, guard)?;
                     let mut cmd = git::command(cfg);
                     cmd.args(["bundle", "list-heads"]).arg(&bundle);
-                    let advertised = git::capture(cmd, None, 30, 2 << 20)?;
+                    let advertised = git::capture_guarded(cmd, None, 30, 2 << 20, guard)?;
                     let mut observed = BTreeMap::new();
                     for line in std::str::from_utf8(&advertised)?.lines() {
                         let (oid, name) = line.split_once(' ').context("invalid bundle refs")?;
@@ -616,6 +761,15 @@ fn execute(
                     ensure!(observed == m.refs, "bundle ref manifest mismatch");
                     let mut cmd = git::command(cfg);
                     cmd.args(["-c", "protocol.file.allow=always"])
+                        .env("GITSVC_WORK_ROOT", &stage)
+                        .env(
+                            "GITSVC_WORK_BYTES",
+                            m.bundle_bytes
+                                .saturating_mul(4)
+                                .max(1 << 20)
+                                .min(repo.quota_bytes)
+                                .to_string(),
+                        )
                         .arg("--git-dir")
                         .arg(&stage)
                         .args([
@@ -631,11 +785,12 @@ fn execute(
                         .keys()
                         .map(|name| format!("{name}:{name}\n"))
                         .collect::<String>();
-                    git::capture(
+                    git::capture_guarded(
                         cmd,
                         Some(refspecs.as_bytes()),
                         cfg.receive_timeout_seconds,
                         65536,
+                        guard,
                     )?;
                 } else {
                     ensure!(
@@ -643,6 +798,7 @@ fn execute(
                         "empty repository must have an empty bundle artifact"
                     );
                 }
+                check_job(shared, op, &repo.id)?;
                 git::run(cfg, &stage, &["fsck", "--full", "--strict"])?;
                 ensure!(git::refs(cfg, &stage)? == m.refs, "import ref mismatch");
                 git::require_no_lfs(cfg, &stage)?;
@@ -651,11 +807,13 @@ fn execute(
                 git::allocated(&stage)? <= repo.quota_bytes,
                 "repository quota exceeded"
             );
-            // Check URL-import authority again after native analysis, and keep
-            // policy mutations serialized through the small atomic publication.
+            // Check authority and emergency denies again after native analysis,
+            // and keep policy mutations serialized through atomic publication.
+            check_job(shared, op, &repo.id)?;
             git::prepare_publication(cfg, repo, &stage)?;
             let core = shared.lock().unwrap();
             crate::url_import::authorize(&core, op, &repo.id)?;
+            ensure!(!job_denied(&core.db, op, &repo.id)?, "operation_denied");
             git::publish_prepared(cfg, repo, &stage)?;
             Ok(None)
         }
@@ -686,6 +844,7 @@ fn execute(
                 refs.is_empty() || refs.contains_key(&format!("refs/heads/{branch}")),
                 "default_branch_missing"
             );
+            check_job(shared, op, &repo.id)?;
             git::run(
                 cfg,
                 &path,
@@ -705,6 +864,7 @@ fn execute(
                 },
                 repo.measured_bytes.saturating_mul(3),
             )?;
+            check_job(shared, op, &repo.id)?;
             if kind == "maintenance-check" {
                 git::run(cfg, &path, &["fsck", "--full", "--strict"])?;
             } else {
@@ -713,11 +873,15 @@ fn execute(
             Ok(None)
         }
         "purge" => {
-            let has_source: bool = shared.lock().unwrap().db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM url_imports WHERE repository_id=?)",
-                [&repo.id],
-                |r| r.get(0),
-            )?;
+            let has_source: bool = {
+                let core = shared.lock().unwrap();
+                ensure!(!job_denied(&core.db, op, &repo.id)?, "operation_denied");
+                core.db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM url_imports WHERE repository_id=?)",
+                    [&repo.id],
+                    |r| r.get(0),
+                )?
+            };
             if has_source {
                 crate::url_import::purge(cfg, &repo.id)?;
             }
@@ -743,6 +907,7 @@ fn execute(
                 (operations, uploads)
             };
             for (operation, kind) in operations {
+                check_job(shared, op, &repo.id)?;
                 if kind == "url-import" {
                     // Also covers a receipt interrupted before registration.
                     git::remove_owned_dir(&cfg.data_root.join("uploads"), &operation)?;
@@ -753,8 +918,10 @@ fn execute(
                 git::remove_owned_dir(&cfg.data_root.join("staging"), &operation)?;
             }
             for upload in uploads {
+                check_job(shared, op, &repo.id)?;
                 git::remove_owned_dir(&cfg.data_root.join("uploads"), &upload)?;
             }
+            check_job(shared, op, &repo.id)?;
             git::purge_repository_storage(cfg, &repo.id)?;
             Ok(None)
         }
@@ -768,36 +935,36 @@ fn execute(
                 },
                 git::allocated(&source)?.saturating_mul(3),
             )?;
-            let dest = cfg.data_root.join("exports").join(op);
-            if dest.exists() {
-                ensure!(
-                    fs::read_to_string(dest.join("gitsvc-operation"))? == op,
-                    "unrecognized export"
-                );
-                fs::remove_dir_all(&dest)?;
-            }
-            fs::create_dir(&dest)?;
-            fs::write(dest.join("gitsvc-operation"), op)?;
             let refs = git::refs(cfg, &source)?;
+            let dest = cfg.data_root.join("exports").join(op);
             let bundle = dest.join("bundle");
-            if refs.is_empty() {
-                File::create(&bundle)?.sync_all()?;
-            } else {
+            {
+                let _guard = guard()?;
+                reset_export(cfg, op)?;
+                fs::create_dir(&dest)?;
+                fs::write(dest.join("gitsvc-operation"), op)?;
+                if refs.is_empty() {
+                    File::create(&bundle)?.sync_all()?;
+                }
+            }
+            if !refs.is_empty() {
                 let mut cmd = git::command(cfg);
                 cmd.arg("--git-dir")
                     .arg(&source)
                     .args(["bundle", "create", "--version=3"])
                     .arg(&bundle);
                 cmd.args(["--branches", "--tags"]);
-                git::capture(cmd, None, cfg.receive_timeout_seconds, 65536)?;
+                git::capture_guarded(cmd, None, cfg.receive_timeout_seconds, 65536, guard)?;
                 let mut cmd = git::command(cfg);
                 cmd.arg("--git-dir")
                     .arg(&source)
                     .args(["bundle", "verify"])
                     .arg(&bundle);
-                git::capture(cmd, None, 60, 65536)?;
+                git::capture_guarded(cmd, None, 60, 65536, guard)?;
             }
+            check_job(shared, op, &repo.id)?;
             let (bundle_sha256, bundle_bytes) = hash_file(&bundle)?;
+            File::open(&bundle)?.sync_all()?;
             let m = Manifest {
                 version: 1,
                 repository_id: repo.id.clone(),
@@ -810,10 +977,10 @@ fn execute(
                 bundle_sha256,
                 bundle_bytes,
             };
+            let _guard = guard()?;
             let mut file = File::create(dest.join("manifest.json"))?;
             file.write_all(&serde_json::to_vec_pretty(&m)?)?;
             file.sync_all()?;
-            File::open(&bundle)?.sync_all()?;
             File::open(&dest)?.sync_all()?;
             Ok(Some(op.to_string()))
         }
@@ -855,7 +1022,7 @@ pub fn download(core: &Core, caller: &Caller, op: &str, offset: u64) -> Result<V
     let repo:String=core.db.query_row("SELECT repository_id FROM operations WHERE id=? AND kind='export' AND status='completed' AND artifact IS NOT NULL",[op],|r|r.get(0)).optional()?.context("not_found")?;
     let r = core.caller_access(caller, &repo, true)?;
     ensure!(
-        matches!(r.state.as_str(), "active" | "archived"),
+        matches!(r.state.as_str(), "active" | "archived") && r.barrier.as_deref() != Some("all"),
         "not_found"
     );
     // Any purge operation that has not completed is a durable, restart-safe
@@ -865,18 +1032,21 @@ pub fn download(core: &Core, caller: &Caller, op: &str, offset: u64) -> Result<V
     ensure!(!purging, "not_found");
     let path = core.cfg.data_root.join("exports").join(op);
     let m: Manifest = serde_json::from_slice(&fs::read(path.join("manifest.json"))?)?;
+    ensure!(m.repository_id == repo, "invalid artifact");
     ensure!(offset <= m.bundle_bytes, "invalid_input");
     use std::io::{Seek, SeekFrom};
     let mut file = File::open(path.join("bundle"))?;
     file.seek(SeekFrom::Start(offset))?;
     let mut bytes = Vec::new();
     file.take(512 << 10).read_to_end(&mut bytes)?;
-    core.db.execute(
+    let tx = core.db.unchecked_transaction()?;
+    crate::admission::metadata(&tx, "download", &caller.user_id, Some(&repo), 1024)?;
+    tx.execute(
         "UPDATE operations SET updated_at=? WHERE id=?",
         params![now(), op],
     )?;
     store::audit(
-        &core.db,
+        &tx,
         &caller.user_id,
         "export.download",
         &repo,
@@ -884,6 +1054,7 @@ pub fn download(core: &Core, caller: &Caller, op: &str, offset: u64) -> Result<V
         op,
         json!({"offset":offset,"bytes":bytes.len()}),
     )?;
+    tx.commit()?;
     use base64::Engine;
     Ok(
         json!({"manifest":m,"offset":offset,"next_offset":offset+bytes.len() as u64,"eof":offset+bytes.len() as u64==m.bundle_bytes,"data":base64::engine::general_purpose::STANDARD.encode(&bytes)}),

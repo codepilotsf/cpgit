@@ -25,8 +25,25 @@ def main():
     assert not args.destination.exists(),'destination must be new'
     assert args.max_blob_bytes>0 and args.max_objects>0
     repo=args.repository.resolve()
-    env={'PATH':'/usr/bin:/bin','LC_ALL':'C','GIT_CONFIG_NOSYSTEM':'1','GIT_CONFIG_GLOBAL':'/dev/null','GIT_TERMINAL_PROMPT':'0'}
-    prefix=['git','--git-dir='+str(repo),'-c','core.hooksPath=/dev/null','-c','core.fsmonitor=false','-c','gc.auto=0','-c','pack.threads=1','-c','pack.windowMemory=33554432','-c','pack.deltaCacheSize=16777216']
+    env={'PATH':'/usr/bin:/bin','LC_ALL':'C','GIT_CONFIG_NOSYSTEM':'1',
+         'GIT_CONFIG_GLOBAL':'/dev/null','GIT_TERMINAL_PROMPT':'0',
+         'GIT_NO_LAZY_FETCH':'1','GIT_ALLOW_PROTOCOL':'','GIT_NO_REPLACE_OBJECTS':'1'}
+    # Inspect only the local file with Git's own parser. A source must be
+    # self-contained. Never follow includes or consult a promisor remote.
+    config=repo/'config'
+    if any(os.path.lexists(repo/name) for name in ('commondir','config.worktree','objects/info/alternates')) or config.is_symlink() or not config.is_file() or config.stat().st_size>65536:
+        raise RuntimeError('unsupported source repository layout')
+    names=subprocess.run(['git','config','--file',config,'--no-includes','--name-only','--null','--list'],
+                         env=env,cwd='/',capture_output=True,timeout=10,check=True).stdout.lower().split(b'\0')
+    for key in names:
+        if key.startswith((b'include.',b'includeif.',b'filter.',b'protocol.',b'extensions.partialclone')) or key.endswith((b'.promisor',b'.partialclonefilter')):
+            raise RuntimeError('unsupported source repository configuration')
+    prefix=['git','--git-dir='+str(repo)]
+    for setting in ('core.hooksPath=/dev/null','core.fsmonitor=false','gc.auto=0',
+                    'core.sshCommand=/bin/false','core.alternateRefsCommand=/bin/false',
+                    'core.askPass=/bin/false','credential.helper=','pack.threads=1',
+                    'pack.windowMemory=33554432','pack.deltaCacheSize=16777216'):
+        prefix.extend(['-c',setting])
     def git(*command,input=None):
         p=subprocess.run(prefix+list(command),env=env,input=input,capture_output=True,timeout=900)
         if p.returncode:raise RuntimeError('native Git source preflight failed')

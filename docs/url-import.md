@@ -106,7 +106,7 @@ fresh installer. Review and prepare these changes before target work:
 6. Run unit/configuration checks; stop the affected services and migrate with the
    reviewed binary. Schema 6 adds an audited `url_imports` table, containing only
    safe source metadata and operation/upload ownership. The current binary also
-   applies [schema 7 for pull requests](pull-requests.md). Older binaries refuse
+   applies [schemas 7 and 8 for pull requests and admission controls](pull-requests.md). Older binaries refuse
    newer schemas. Never remove migration rows to downgrade. Start the socket
    and services.
 7. Verify actual distinct-UID filesystem denial, public/private fetch, blocked
@@ -117,5 +117,5 @@ Backups must stop the fetch socket and every activated worker as well as existin
 writers. The full data-root backup includes retained fetch data, locks and purge
 tombstones. Inventory the fetch config, units, numeric identity records and bind
 mount layout. In-memory source tokens are intentionally unrecoverable. Restore
-schema 5 and 6 archives with their matching binaries before upgrading. The
-current backup commands require schema 7.
+older archives with their matching binaries before upgrading. The
+current backup commands require schema 8.

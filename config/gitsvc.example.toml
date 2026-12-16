@@ -41,6 +41,7 @@ minimum_free_bytes = 5368709120
 minimum_free_percent = 15
 minimum_free_inodes = 1024
 receive_timeout_seconds = 900
+git_idle_seconds = 45
 max_refs = 10000
 max_objects = 200000
 export_expiry_seconds = 86400

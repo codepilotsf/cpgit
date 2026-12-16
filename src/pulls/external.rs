@@ -117,7 +117,7 @@ fn check_next(shared: &Shared, cursor: &mut Cursor) -> Result<()> {
         return Ok(());
     };
     // The shared repository lock keeps both tips stable until commit.
-    let Ok(_slot) = SLOTS.try_acquire() else {
+    let Ok(_slot) = SLOTS.acquire(&proof.0, repo) else {
         return Ok(());
     };
     let Ok(_lock) = git::lock(&cfg, repo, false) else {
@@ -155,6 +155,7 @@ fn check_next(shared: &Shared, cursor: &mut Cursor) -> Result<()> {
     c.cfg.verify_volume()?;
     git::capacity(&cfg, c.reserved(), 256 << 10)?;
     let tx = c.db.unchecked_transaction()?;
+    crate::admission::metadata(&tx, "pull", &actor, Some(repo), 4096)?;
     let time = now();
     if tx.execute(
         "UPDATE pull_requests SET state='closed',version=version+1,updated_at=?,

@@ -22,6 +22,8 @@ pub struct Session {
     pub write: bool,
     pub started: Instant,
     pub heartbeat: Instant,
+    pub validating: bool,
+    contended: bool,
     pub reserved: u64,
     pub owner: OwnedFd,
 }
@@ -32,6 +34,8 @@ pub struct Core {
     pub sessions: HashMap<String, Session>,
     pub shutting_down: bool,
     pub job_reservation: u64,
+    yield_slot: [Option<(String, Instant)>; 2],
+    pub last_job_repo: Option<String>,
     pub import_credentials: HashMap<String, crate::url_import::Credentials>,
 }
 impl Core {
@@ -43,6 +47,8 @@ impl Core {
             sessions: HashMap::new(),
             shutting_down: false,
             job_reservation: 0,
+            yield_slot: [None, None],
+            last_job_repo: None,
             import_credentials: HashMap::new(),
         })
     }
@@ -97,6 +103,7 @@ impl Core {
     }
     pub fn caller_access(&self, caller: &Caller, repo: &str, manage: bool) -> Result<Repository> {
         let found = store::repository(&self.db, repo)?.context("not found")?;
+        ensure!(caller.admin || found.state != "purged", "not found");
         ensure!(
             caller.admin
                 || ((caller.repositories.is_empty()
@@ -129,6 +136,40 @@ impl Core {
         }
         Ok(json!({"line":""}))
     }
+    pub(crate) fn audit_denial(
+        &self,
+        actor: &str,
+        action: &str,
+        target: &str,
+        correlation: &str,
+        details: Value,
+    ) -> Result<()> {
+        // Never charge an arbitrary requested target. Aggregate rejected Git
+        // traffic by the owner of the forced key, even across key rotation.
+        let user = if action == "git.admission" {
+            self.db
+                .query_row("SELECT user_id FROM ssh_keys WHERE id=?", [actor], |r| {
+                    r.get::<_, String>(0)
+                })
+                .optional()?
+                .unwrap_or_else(|| "unknown".into())
+        } else {
+            actor.into()
+        };
+        if git::capacity(&self.cfg, self.reserved(), 65536).is_err() {
+            return Ok(());
+        }
+        let tx = self.db.unchecked_transaction()?;
+        if let Err(error) = crate::admission::charge(&tx, action, &user, 1, 1024) {
+            if error.to_string() == "rate_limited" {
+                return Ok(());
+            }
+            return Err(error);
+        }
+        store::audit(&tx, actor, action, target, "denied", correlation, details)?;
+        tx.commit()?;
+        Ok(())
+    }
     pub fn admit(
         &mut self,
         key: &str,
@@ -148,12 +189,10 @@ impl Core {
             .map(|ip| ip.to_string());
         let result = self.admit_checked(key, repo_id, write, pid, source.as_deref());
         if result.is_err() {
-            store::audit(
-                &self.db,
+            self.audit_denial(
                 key,
                 "git.admission",
                 repo_id,
-                "denied",
                 &id(),
                 json!({"operation":if write{"write"}else{"read"},"source_address":source,"code":"policy_or_safety"}),
             )?;
@@ -190,12 +229,10 @@ impl Core {
         if let Some(repo) = repo {
             self.admit(key, &repo, write, pid, source)
         } else {
-            store::audit(
-                &self.db,
+            self.audit_denial(
                 key,
                 "git.admission",
                 route,
-                "denied",
                 &id(),
                 json!({"operation":if write{"write"}else{"read"},"code":"policy_or_safety"}),
             )?;
@@ -211,13 +248,31 @@ impl Core {
         source: Option<&str>,
     ) -> Result<Value> {
         let (user, repo) = self.access(key, repo_id, write)?;
+        let limit = if write {
+            self.cfg.max_receives
+        } else {
+            self.cfg.max_uploads
+        };
+        // With only one configured slot, briefly prefer another user after
+        // contention. Never increase the operator's global concurrency limit.
+        if limit == 1 {
+            if let Some(current) = self.sessions.values_mut().find(|s| s.write == write) {
+                current.contended |= current.user != user;
+                anyhow::bail!("session admission limit");
+            }
+            ensure!(
+                !self.yield_slot[write as usize]
+                    .as_ref()
+                    .is_some_and(|(last, at)| last == &user && at.elapsed().as_secs() < 5),
+                "session admission limit"
+            );
+        }
+        let active = self.sessions.values().filter(|s| s.write == write);
+        let share = limit.div_ceil(2);
         ensure!(
-            self.sessions.values().filter(|s| s.write == write).count()
-                < if write {
-                    self.cfg.max_receives
-                } else {
-                    self.cfg.max_uploads
-                },
+            active.clone().count() < limit
+                && active.clone().filter(|s| s.user == user).count() < share
+                && active.filter(|s| s.repo == repo_id).count() < share,
             "session admission limit"
         );
         if write {
@@ -269,6 +324,7 @@ impl Core {
         let session = id();
         let cap = crate::secret()?;
         let tx = self.db.transaction()?;
+        crate::admission::metadata(&tx, "git", &user, Some(repo_id), 2048)?;
         tx.execute("INSERT INTO sessions(id,boot,key_id,user_id,repository_id,operation,policy_revision,status,started_at) VALUES(?,?,?,?,?,?,(SELECT revision FROM policy), 'active',?)",params![session,self.boot,key,user,repo_id,if write{"write"}else{"read"},now()])?;
         store::audit(
             &tx,
@@ -290,6 +346,8 @@ impl Core {
                 write,
                 started: Instant::now(),
                 heartbeat: Instant::now(),
+                contended: false,
+                validating: false,
                 reserved,
                 owner,
             },
@@ -303,14 +361,18 @@ impl Core {
         let s = self.sessions.get(&hash).context("unknown session")?;
         let _ = self.access(&s.key, &s.repo, s.write)?;
         ensure!(
-            s.started.elapsed().as_secs() < self.cfg.receive_timeout_seconds,
+            s.started.elapsed().as_secs() < self.cfg.receive_timeout_seconds
+                && s.heartbeat.elapsed().as_secs() < 15,
             "session deadline exceeded"
         );
         if s.write {
             git::capacity(&self.cfg, 0, 0)?;
         }
-        self.sessions.get_mut(&hash).unwrap().heartbeat = Instant::now();
-        Ok(json!({"allowed":true,"policy_revision":store::revision(&self.db)?}))
+        let session = self.sessions.get_mut(&hash).unwrap();
+        session.heartbeat = Instant::now();
+        Ok(
+            json!({"allowed":true,"validating":session.validating,"policy_revision":store::revision(&self.db)?}),
+        )
     }
     pub fn finish(&mut self, cap: &str, status: &str) -> Result<Value> {
         let hash = crate::digest(cap.as_bytes());
@@ -325,6 +387,7 @@ impl Core {
         let repo_id = s.repo.clone();
         let user = s.user.clone();
         let write = s.write;
+        let contended = s.contended;
         let tx = self.db.transaction()?;
         tx.execute(
             "UPDATE sessions SET status=? WHERE id=?",
@@ -350,6 +413,9 @@ impl Core {
             params![now(), sid],
         )?;
         self.sessions.remove(&hash);
+        if contended {
+            self.yield_slot[write as usize] = Some((user, Instant::now()));
+        }
         Ok(json!({"ended":true}))
     }
     pub fn measure(&mut self, repo_id: &str) -> Result<()> {

@@ -75,7 +75,7 @@ def recovery(root):
         assert result['sha256'] == hashlib.sha256(archive.read_bytes()).hexdigest()
         s.cli('backup', 'create', '--workers-stopped', '--inventory', inventory, '--output', archive, ok=False)
         manifest = json.loads(run([BIN, 'backup', 'verify', archive]).stdout)['manifest']
-        assert manifest['version'] == 1 and manifest['schema'] == 7
+        assert manifest['version'] == 1 and manifest['schema'] == 8
         assert not any(e['path'].endswith(('-wal','-shm','owner.lock')) for e in manifest['entries'])
         destination = root/'recovered'
         for change in ('payload', 'manifest', 'truncated', 'trailing'):
@@ -98,6 +98,23 @@ def recovery(root):
         bad.write_bytes(content[:8]+len(encoded).to_bytes(8,'big')+hashlib.sha256(encoded).digest()+encoded+content[48+length:]); bad.chmod(0o600)
         run([BIN,'backup','restore',bad,destination,'--workers-stopped'],ok=False)
         assert not destination.exists() and not (root/'escape').exists()
+        # A valid checksum cannot authorize a new repository-local remote.
+        edited=json.loads(content[48:48+length]); payload=content[48+length:]
+        offset=0
+        for entry in edited['entries']:
+            end=offset+entry['bytes']
+            if entry['path'].endswith(repo+'.git/config'):
+                config=payload[offset:end]+b'\n[remote "fixture"]\n\tpromisor = true\n'
+                payload=payload[:offset]+config+payload[end:]
+                entry.update(bytes=len(config),sha256=hashlib.sha256(config).hexdigest())
+                break
+            offset=end
+        else:raise AssertionError('missing repository config')
+        encoded=json.dumps(edited).encode(); bad=root/'remote.cpgbackup'
+        bad.write_bytes(content[:8]+len(encoded).to_bytes(8,'big')+hashlib.sha256(encoded).digest()+encoded+payload);bad.chmod(0o600)
+        run([BIN,'backup','verify',bad])
+        run([BIN,'backup','restore',bad,destination,'--workers-stopped'],ok=False)
+        assert not destination.exists()
         print('PASS: lock/stop assertion, SQLite WAL snapshot, checksums, traversal, corruption and occupied-destination refusal', flush=True)
 
         # Documented encryption + off-server-copy workflow, exercised with an

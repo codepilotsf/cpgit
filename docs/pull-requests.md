@@ -79,10 +79,12 @@ temporary failures and timeouts without inferring a write outcome.
    writes and jobs. Stop the service and take a consistent, protected,
    restore-tested snapshot of the policy database including WAL and associated
    repository storage. Git bundles omit PRs and policy.
-2. Upgrade the daemon first. Opening the store migrates version 6 to 7 in one
-   audited transaction. Versions 5 and 6 belong to web sign-in and URL imports.
+2. Upgrade the daemon first. Opening the store applies each migration in
+   an audited transaction. Schema 7 adds pull requests. Schema 8 records
+   job actors and daily admission counters. Drain queued work before upgrading
+   so legacy jobs need no actor reconstruction from audit history. Versions 5 and 6 belong to web sign-in and URL imports.
    Disposable databases from the earlier PR candidate with a different version
-   5 layout must be recreated. Keep the matching version 6 binary for restoring
+   5 layout must be recreated. Keep the matching old binary for restoring
    the pre-upgrade archive. No ref rewrite or repository import is needed. Check
    health, a disposable comparison and existing management operations. Upgrade
    each restricted client adapter next, then its UI. Older clients can keep
@@ -90,7 +92,7 @@ temporary failures and timeouts without inferring a write outcome.
    must show unavailability and must never fall back to privileged metadata
    operations or direct pushes.
 3. To roll back clients, disable PR use and restore their previous versions.
-   Keep the new daemon. Older binaries refuse schema 7. A full rollback requires
+   Keep the new daemon. Older binaries refuse schema 8. A full rollback requires
    a coordinated offline restore of matching data and policy, with explicit
    authorization and accounting for all intervening writes and revocations.
    Never just change the schema version.

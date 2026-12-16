@@ -621,3 +621,66 @@ fn purge_hardlink_fails_closed_without_touching_outside_bytes() {
         b"not repository bytes"
     );
 }
+
+#[test]
+fn download_checks_all_barrier_even_without_a_purge_intent() {
+    let temp = tempfile::tempdir().unwrap();
+    let cfg = fixture(temp.path());
+    let mut core = Core::new(cfg.clone()).unwrap();
+    let (repo, _, _) = active_repository(&mut core, &cfg);
+    let (op, _) = export_artifact(temp.path(), &repo);
+    completed_export(&core, &repo, &op);
+    let caller = operator(&core);
+    gitsvc::jobs::download(&core, &caller, &op, 0).unwrap();
+    core.db
+        .execute("UPDATE repositories SET barrier='all' WHERE id=?", [repo])
+        .unwrap();
+    assert!(gitsvc::jobs::download(&core, &caller, &op, 1).is_err());
+}
+
+#[test]
+fn archive_completion_keeps_owner_lost_read_fence() {
+    check_archive_fence(false);
+}
+
+#[test]
+fn archive_after_restart_keeps_unreconciled_read_fence() {
+    check_archive_fence(true);
+}
+
+fn check_archive_fence(restart: bool) {
+    let temp = tempfile::tempdir().unwrap();
+    let cfg = fixture(temp.path());
+    let mut core = Core::new(cfg.clone()).unwrap();
+    let (repo, _, _) = active_repository(&mut core, &cfg);
+    let (_, session) = held_write_session(&core, &repo);
+    core.db
+        .execute(
+            "UPDATE sessions SET status=?,operation='read' WHERE id=?",
+            params![if restart { "active" } else { "owner_lost" }, session],
+        )
+        .unwrap();
+    core.db
+        .execute(
+            "UPDATE repositories SET barrier=? WHERE id=?",
+            params![if restart { "writes" } else { "all" }, repo],
+        )
+        .unwrap();
+    let op = gitsvc::id();
+    gitsvc::api::operation_insert(&core, &op, "archive", &repo, "waiting_for_sessions").unwrap();
+    let shared = Arc::new(Mutex::new(core));
+    if restart {
+        gitsvc::jobs::recover(&shared).unwrap();
+    }
+    gitsvc::jobs::tick(&shared).unwrap();
+    let core = shared.lock().unwrap();
+    assert_eq!(op_status(&core, &op), "completed");
+    assert_eq!(
+        store::repository(&core.db, &repo)
+            .unwrap()
+            .unwrap()
+            .barrier
+            .as_deref(),
+        Some("all")
+    );
+}

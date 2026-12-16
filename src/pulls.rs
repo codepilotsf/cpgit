@@ -261,7 +261,7 @@ fn reviews(db: &Connection, repo: &str, n: i64, cmp: &Value) -> Result<&'static 
     })
 }
 
-static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+static SLOTS: crate::admission::Slots = crate::admission::Slots::new(2);
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -401,9 +401,14 @@ fn execute(shared: &Shared, req: &Request) -> Result<Reply> {
             "conflict"
         );
     }
-    let _slot = SLOTS
-        .try_acquire()
-        .map_err(|_| anyhow::anyhow!("session admission limit"))?;
+    drop(c);
+    let _slot = SLOTS.wait(actor, repo)?;
+    c = shared.lock().unwrap();
+    let (after_wait, _, _) = req.access(&c)?;
+    ensure!(after_wait.version == record.version, "stale_etag");
+    if let Some(reply) = req.replay(&c.db)? {
+        return Ok(reply);
+    }
     let mut cfg = c.cfg.clone();
     cfg.job_deadline = Some(Instant::now() + Duration::from_secs(8));
     let lock = git::lock(&cfg, repo, op == "merge").context("repository writer busy")?;
@@ -532,6 +537,7 @@ fn execute(shared: &Shared, req: &Request) -> Result<Reply> {
     // even for comment-only writes and duplicate-create receipts.
     git::capacity(&cfg, c.reserved(), 256 << 10)?;
     let tx = db.unchecked_transaction()?;
+    crate::admission::metadata(&tx, "pull", actor, Some(repo), 4096 + v.to_string().len())?;
     let time = now();
     let head = cmp["head"].as_str();
     let old = cmp["target_oid"].as_str();
@@ -713,7 +719,7 @@ pub fn inventory(
     };
     let deadline = Instant::now() + Duration::from_secs(5);
     cfg.job_deadline = Some(deadline);
-    let slot = SLOTS.try_acquire();
+    let slot = SLOTS.acquire(actor, "inventory");
     let mut partial = false;
     let items = page["items"].as_array_mut().context("invalid inventory")?;
     let mut tips = std::collections::HashMap::new();

@@ -11,6 +11,10 @@ spec=importlib.util.spec_from_file_location('cpgit_installer',ROOT/'scripts/inst
 installer=importlib.util.module_from_spec(spec);spec.loader.exec_module(installer)
 
 
+spec=importlib.util.spec_from_file_location('rehearsal',ROOT/'scripts/install-rehearsal.py')
+rehearsal=importlib.util.module_from_spec(spec);spec.loader.exec_module(rehearsal)
+
+
 class InstallationGuards(unittest.TestCase):
     def test_existing_file_and_symlink_are_preserved(self):
         with tempfile.TemporaryDirectory(prefix='cpgit-install-') as directory:
@@ -28,6 +32,23 @@ class InstallationGuards(unittest.TestCase):
             with self.assertRaises(RuntimeError):installer.real_ancestors(root/'alias/child')
             with self.assertRaises(RuntimeError):installer.real_ancestors(root/'real/../child')
             with self.assertRaises(RuntimeError):installer.real_ancestors(Path('relative/path'))
+    def test_no_follow_directory_writes_and_rehearsal_refresh(self):
+        with tempfile.TemporaryDirectory(prefix='cpgit-install-') as directory:
+            root=Path(directory);outside=root/'outside';outside.mkdir(mode=0o700)
+            control=root/'control';control.symlink_to(outside)
+            for script in (installer,rehearsal):
+                with self.assertRaises(RuntimeError):
+                    script.write(control/'token','secret',0o600,os.getuid(),os.getgid())
+                with self.assertRaises((RuntimeError,OSError)):
+                    script.ensure_real_dir(root,'control',0o755,os.getuid(),os.getgid())
+            self.assertFalse((outside/'token').exists())
+            self.assertEqual(outside.stat().st_mode&0o777,0o700)
+            control.unlink()
+            for value in ('initial','refresh'):
+                rehearsal.write(control/'token',value,0o600,os.getuid(),os.getgid())
+                self.assertEqual((control/'token').read_text(),value)
+                self.assertEqual((control/'token').stat().st_mode&0o777,0o600)
+
     def test_package_has_separate_web_and_daemon_permissions(self):
         # Verify the actual packaged boundaries without mutating this host.
         unit=(ROOT/'packaging/systemd/gitsvc-web.service').read_text()

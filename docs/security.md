@@ -79,6 +79,14 @@ its owner/data group, and grants that group read/traverse. It grants no access t
 policy storage. Post-receive
 records only Git-confirmed successful refs. Protocol stdout belongs to Git.
 
+A user or repository may occupy up to half the read or write slots, rounded
+up. When a single slot is configured and another user tries to connect, the
+previous holder yields for five seconds after release. The default Git idle
+limit is 45 seconds. Upload-pack uses its native timeout. The receive wrapper
+counts traffic in both directions, including Git keepalives while processing
+a received pack. The idle timer stops on input EOF or hook validation. The absolute
+session deadline still applies. A heartbeat gap of 15 seconds fails closed.
+
 Wrappers check policy every 250 ms, and fail closed if a check fails or times out.
 They track an unreaped native child handle, terminate its process group, escalate
 to SIGKILL, then report completion. Admission tracks the wrapper with a Linux
@@ -100,6 +108,14 @@ interpreted as paths. Publication uses Linux `renameat2(RENAME_NOREPLACE)`, file
 and directory fsync, durable operation intents and restart reconciliation. Known
 incomplete stages can be retried; unknown directories stay inaccessible and are
 reported as quarantined in audit, without being adopted, moved or deleted.
+
+An emergency deny blocks queued jobs for the affected repository or recorded
+initiator. Import and export workers recheck policy when launching Git and
+during bundle transfers. A denied export discards its unpublished attempt.
+The original import upload stays available for retry. Clearing the deny lets
+deferred jobs resume. URL imports also require current administrator authority
+and may require explicit retry with fresh credentials. A deny cannot recall
+bytes already sent or undo an operation that has already taken effect.
 
 Clone-name ownership is unique and immutable. A versioned repository-admin edit
 may select a new active name, retiring the old route while retaining its reserved
@@ -169,6 +185,18 @@ Permanent purge removes service-visible repository files and artifacts; it is no
 cryptographic or media sanitization. Filesystem journals, storage-device
 remapping, host snapshots outside the service, and copies already cloned or
 exported by users are outside its control. Never describe purge as secure erase.
+
+The [admission limits](api.md#admission-limits) protect shared policy storage.
+Browser browsing and PR work each have two slots with one per user and
+repository. Bundle streams have four slots, two per user and repository, a
+15-second blocked-send limit and a 15-minute total deadline. Web body reads
+have a separate five-second budget and 32 slots, with up to 16 per direct peer.
+
+Native Git keeps incoming pushes and imports packed, disables lazy fetch and
+checks every quarantined or imported object against the object and blob limits.
+Only self-contained source mirrors are supported. Restore checks service-owned
+bare repository configuration before running Git. Use trusted, authenticated
+backups even when checksums validate.
 
 The SQLite audit log is append-only through application routes and protected by
 update/delete triggers; it is not tamper-proof against the database owner or root.

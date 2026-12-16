@@ -4,7 +4,8 @@ use rusqlite::params;
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Read,
+    io::{Read, Write},
+    os::fd::AsFd,
     os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::Stdio,
@@ -191,15 +192,24 @@ pub fn session(cfg: &Config, config_path: &Path, key: &str) -> Result<i32> {
         // This path came from canonical ID admission under daemon-owned parents.
         cmd.arg("-c")
             .arg(format!("safe.directory={}", path.display()));
-        cmd.arg(if request.write {
-            "receive-pack"
+        if request.write {
+            // Native Git sends keepalives during quiet server-side pack
+            // processing. Keep them well inside our inactivity window.
+            cmd.arg("-c")
+                .arg(format!(
+                    "receive.keepAlive={}",
+                    (cfg.git_idle_seconds / 3).clamp(1, 5)
+                ))
+                .arg("receive-pack")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped());
         } else {
-            "upload-pack"
-        })
-        .arg(&path)
-        .stdin(Stdio::inherit())
-        .stdout(Stdio::inherit())
-        .stderr(Stdio::inherit());
+            cmd.arg("upload-pack")
+                .arg(format!("--timeout={}", cfg.git_idle_seconds))
+                .stdin(Stdio::inherit())
+                .stdout(Stdio::inherit());
+        }
+        cmd.arg(&path).stderr(Stdio::inherit());
         cmd.env("GITSVC_CONFIG", config_path)
             .env("GITSVC_CAPABILITY", cap)
             .env("GITSVC_REPOSITORY", repository_id);
@@ -230,6 +240,48 @@ pub fn session(cfg: &Config, config_path: &Path, key: &str) -> Result<i32> {
             done: false,
         };
         let start = Instant::now();
+        // Flow control stays with the pipes. Count native progress (including
+        // Git keepalives), never the wrapper's policy heartbeat. Once stdin
+        // reaches EOF the remaining work belongs to Git, under the wall limit.
+        let progress = std::sync::Arc::new(std::sync::Mutex::new(Some(start)));
+        if let Some(mut input) = child.child.stdin.take() {
+            let progress = progress.clone();
+            std::thread::Builder::new().spawn(move || {
+                let mut bytes = [0; 32768];
+                let mut source = std::io::stdin().lock();
+                while let Ok(n) = source.read(&mut bytes) {
+                    if n == 0 {
+                        *progress.lock().unwrap() = None;
+                        break;
+                    }
+                    if input.write_all(&bytes[..n]).is_err() {
+                        break;
+                    }
+                    *progress.lock().unwrap() = Some(Instant::now());
+                }
+            })?;
+        }
+        let output = if let Some(mut source) = child.child.stdout.take() {
+            let progress = progress.clone();
+            let mut sink = fs::File::from(std::io::stdout().as_fd().try_clone_to_owned()?);
+            Some(
+                std::thread::Builder::new().spawn(move || -> std::io::Result<()> {
+                    let mut bytes = [0; 32768];
+                    loop {
+                        let n = source.read(&mut bytes)?;
+                        if n == 0 {
+                            return Ok(());
+                        }
+                        sink.write_all(&bytes[..n])?;
+                        if let Some(last) = progress.lock().unwrap().as_mut() {
+                            *last = Instant::now();
+                        }
+                    }
+                })?,
+            )
+        } else {
+            None
+        };
         loop {
             // Keep the child unreaped until its entire process group is cleaned up.
             let mut info = std::mem::MaybeUninit::<libc::siginfo_t>::zeroed();
@@ -243,9 +295,16 @@ pub fn session(cfg: &Config, config_path: &Path, key: &str) -> Result<i32> {
             };
             ensure!(wait == 0, "cannot inspect Git child");
             let info = unsafe { info.assume_init() };
-            if unsafe { info.si_pid() } != 0 {
+            // Drain the final Git status before exiting, while still enforcing
+            // the deadline if the client has stopped reading.
+            if unsafe { info.si_pid() } != 0 && output.as_ref().is_none_or(|t| t.is_finished()) {
                 let success = info.si_code == libc::CLD_EXITED && unsafe { info.si_status() } == 0;
                 child.kill();
+                if let Some(thread) = output {
+                    thread
+                        .join()
+                        .map_err(|_| anyhow::anyhow!("Git output worker failed"))??;
+                }
                 return Ok((
                     if success { 0 } else { 1 },
                     if success { "success" } else { "failed" },
@@ -260,7 +319,13 @@ pub fn session(cfg: &Config, config_path: &Path, key: &str) -> Result<i32> {
                 None,
                 None,
             );
-            if STOP.load(std::sync::atomic::Ordering::Relaxed)
+            let idle = request.write
+                && progress.lock().unwrap().is_some_and(|last| {
+                    last.elapsed().as_secs() >= u64::from(cfg.git_idle_seconds)
+                })
+                && !matches!(&check,Ok((200,reply)) if reply["validating"]==true);
+            if idle
+                || STOP.load(std::sync::atomic::Ordering::Relaxed)
                 || start.elapsed().as_secs() >= cfg.receive_timeout_seconds
                 || !matches!(check, Ok((200, _)))
             {
@@ -356,6 +421,10 @@ pub fn pre_receive(shared: &crate::policy::Shared, body: &Value, uid: u32) -> Re
             &repo.object_format,
             core.cfg.max_refs,
         )?;
+        core.sessions
+            .get_mut(&crate::digest(cap.as_bytes()))
+            .unwrap()
+            .validating = true;
         (core.cfg.clone(), repo, updates)
     };
     let path = git::verify_identity(&cfg, &repo)?;
@@ -430,6 +499,13 @@ pub fn receive(core: &mut Core, body: &Value, post: bool) -> Result<Value> {
     )?;
     if !post {
         let tx = core.db.transaction()?;
+        // Reserve both intent and eventual audit space before authorizing Git.
+        let cost = updates
+            .iter()
+            .map(|u| 2048 + u.name.len() * 2)
+            .sum::<usize>();
+        crate::admission::metadata(&tx, "git", &user, Some(&repo_id), cost)?;
+        git::capacity(&core.cfg, 0, cost as u64)?;
         for u in &updates {
             tx.execute(
                 "INSERT INTO receive_intents(session_id,ref,old_oid,new_oid) VALUES(?,?,?,?)",

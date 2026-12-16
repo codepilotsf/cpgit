@@ -1,5 +1,6 @@
 #![cfg(unix)]
 
+mod admission;
 pub mod api;
 pub mod backup;
 pub mod browse;

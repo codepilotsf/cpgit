@@ -135,6 +135,25 @@ fn limit(db: &Connection, bucket: &str, max: i64) -> Result<()> {
     ensure!(count <= max, "rate_limited");
     Ok(())
 }
+fn issue(db: &mut Connection, email: &str, source: &str) -> Result<Challenge> {
+    let email = normalize_email(email)?;
+    let tx = db.transaction()?;
+    tx.execute(
+        "DELETE FROM web_login_limits WHERE window<?",
+        [now() / 3600],
+    )?;
+    // Apply source limits equally to enrolled and unknown addresses. Roll
+    // back rejected requests so they cannot spend the global delivery budget.
+    limit(&tx, &format!("source:{source}"), 30)?;
+    limit(
+        &tx,
+        &format!("pair:{}", digest(format!("{source}:{email}").as_bytes())),
+        3,
+    )?;
+    let challenge = prepare(&tx, &email)?;
+    tx.commit()?;
+    Ok(challenge)
+}
 fn prepare(db: &Connection, email: &str) -> Result<Challenge> {
     let email = normalize_email(email)?;
     limit(db, "all-login-requests", 300)?;
@@ -146,8 +165,8 @@ fn prepare(db: &Connection, email: &str) -> Result<Challenge> {
             delivery: None,
         });
     };
-    // Limits apply before issuing a replacement; requesting another code cannot
-    // reset the hourly guess budget or turn a disabled account into an oracle.
+    // Reserve up to five guesses with each of the six challenges issued in
+    // this window. A still-valid code keeps its own attempts across rollover.
     if limit(db, &format!("request:{user}"), 6).is_err() {
         return Ok(Challenge {
             secret,
@@ -167,10 +186,8 @@ fn prepare(db: &Connection, email: &str) -> Result<Challenge> {
             break format!("{:08}", n % 100_000_000);
         }
     };
-    db.execute(
-        "UPDATE web_challenges SET attempts=5 WHERE user_id=?",
-        [&user],
-    )?;
+    // A request in another browser must not cancel a delivered code.
+    // A successful sign-in still invalidates every outstanding challenge.
     db.execute(
         "DELETE FROM web_challenges WHERE expires_at<?",
         [now() - 86400],
@@ -191,13 +208,13 @@ fn verify(db: &mut Connection, secret: &str, code: &str, previous: Option<&str>)
     let Some((user, version, hash, expiry, attempts, delivered)) = row else {
         bail!("unauthorized")
     };
+    ensure!(delivered && attempts < 5 && expiry > now(), "unauthorized");
     // Commit a failed attempt before reporting it, so a transaction rollback
     // cannot restore guesses. Audit failure still prevents a successful login.
     tx.execute(
         "UPDATE web_challenges SET attempts=attempts+1 WHERE id_hash=?",
         [digest(secret.as_bytes())],
     )?;
-    let limited = limit(&tx, &format!("verify:{user}"), 30).is_err();
     let current: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND enabled=1 AND version=?)",
         params![user, version],
@@ -208,14 +225,7 @@ fn verify(db: &mut Connection, secret: &str, code: &str, previous: Option<&str>)
             .as_bytes()
             .ct_eq(hash.as_bytes()),
     );
-    if !current
-        || expiry <= now()
-        || attempts >= 5
-        || !delivered
-        || limited
-        || !equal
-        || store::denied(&tx, "user", &user)?
-    {
+    if !current || !equal || store::denied(&tx, "user", &user)? {
         tx.commit()?;
         bail!("unauthorized")
     }
@@ -294,8 +304,19 @@ pub fn dispatch(shared: &Shared, path: &str, body: &Value, peer_uid: u32) -> Res
         return crate::browse::dispatch(shared, peer_uid, body);
     }
     if path == "/login/request" {
+        // Reserve before account lookup. Busy responses reveal no enrollment
+        // information and consume neither an attempt nor a challenge.
+        static MAIL_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+        let permit = MAIL_SLOTS
+            .try_acquire()
+            .map_err(|_| anyhow::anyhow!("rate_limited"))?;
+        let source = field(body, "source")?;
+        ensure!(
+            source.len() == 64 && source.bytes().all(|c| c.is_ascii_hexdigit()),
+            "invalid_input"
+        );
         let (challenge, mail) = {
-            let core = shared.lock().unwrap();
+            let mut core = shared.lock().unwrap();
             let mail = MailConfig::load(
                 core.cfg
                     .web_mail_file
@@ -303,32 +324,28 @@ pub fn dispatch(shared: &Shared, path: &str, body: &Value, peer_uid: u32) -> Res
                     .context("mail unavailable")?,
                 core.cfg.development,
             )?;
-            (prepare(&core.db, field(body, "email")?)?, mail)
+            (issue(&mut core.db, field(body, "email")?, source)?, mail)
         };
         if let Some((email, code)) = challenge.delivery {
-            static MAIL_SLOTS: std::sync::LazyLock<std::sync::Arc<tokio::sync::Semaphore>> =
-                std::sync::LazyLock::new(|| std::sync::Arc::new(tokio::sync::Semaphore::new(4)));
-            if let Ok(permit) = MAIL_SLOTS.clone().try_acquire_owned() {
-                let shared = shared.clone();
-                let key = digest(challenge.secret.as_bytes());
-                std::thread::spawn(move || {
-                    let _permit = permit;
-                    // Return immediately for both known and unknown emails.
-                    // Neither SMTP latency nor delivery failure is an account oracle.
-                    if mail.deliver(&email, &code).is_ok() {
-                        if let Ok(core) = shared.lock() {
-                            let _ = core.db.execute(
-                                "UPDATE web_challenges SET delivered=1 WHERE id_hash=?",
-                                [key],
-                            );
-                        }
-                    } else {
-                        eprintln!(
-                            "gitsvc: sign-in email delivery failed; check the private mail configuration"
+            let shared = shared.clone();
+            let key = digest(challenge.secret.as_bytes());
+            std::thread::spawn(move || {
+                let _permit = permit;
+                // Return immediately for both known and unknown emails.
+                // Neither SMTP latency nor delivery failure is an account oracle.
+                if mail.deliver(&email, &code).is_ok() {
+                    if let Ok(core) = shared.lock() {
+                        let _ = core.db.execute(
+                            "UPDATE web_challenges SET delivered=1 WHERE id_hash=?",
+                            [key],
                         );
                     }
-                });
-            }
+                } else {
+                    eprintln!(
+                        "gitsvc: sign-in email delivery failed; check the private mail configuration"
+                    );
+                }
+            });
         }
         return Ok(Reply(200, json!({"challenge":challenge.secret})));
     }
@@ -381,10 +398,18 @@ pub fn dispatch(shared: &Shared, path: &str, body: &Value, peer_uid: u32) -> Res
         "invalid_input"
     );
     let (target, query) = target.split_once('?').unwrap_or((target, ""));
-    // Operator-token creation and bridge impersonation are deliberately absent.
     ensure!(
-        !target.starts_with("/v1/tokens")
-            && target != "/v1/uploads"
+        !target.ends_with('/') && !target.contains("//"),
+        "invalid_input"
+    );
+    let parts: Vec<_> = target.trim_matches('/').split('/').collect();
+    // Operator-token creation, daemon-only upload registration, and bridge impersonation are deliberately absent.
+    ensure!(
+        parts.first() == Some(&"v1")
+            && !matches!(
+                parts.as_slice(),
+                ["v1", "tokens", ..] | ["v1", "uploads", ..]
+            )
             && !body["body"]
                 .as_object()
                 .is_some_and(|o| o.contains_key("acting_user_id")),
@@ -628,6 +653,45 @@ mod tests {
         assert!(verify(&mut core.db, &secret, &code, None).is_err());
     }
     #[test]
+    fn another_browser_cannot_cancel_a_code_or_spend_its_guesses() {
+        let (_temp, mut core, _) = fixture();
+        let email = "owner@example.com";
+        let (secret, code) = issued(&core, email);
+        // An unexpired code can straddle the next hourly issuance window.
+        core.db
+            .execute("UPDATE web_login_limits SET window=window-1", [])
+            .unwrap();
+        for source in ["one", "two"] {
+            for _ in 0..3 {
+                let other = issue(&mut core.db, email, source).unwrap();
+                let (_, other_code) = other.delivery.unwrap();
+                core.db
+                    .execute(
+                        "UPDATE web_challenges SET delivered=1 WHERE id_hash=?",
+                        [digest(other.secret.as_bytes())],
+                    )
+                    .unwrap();
+                let wrong = if other_code == "00000000" {
+                    "11111111"
+                } else {
+                    "00000000"
+                };
+                for _ in 0..5 {
+                    assert!(verify(&mut core.db, &other.secret, wrong, None).is_err());
+                }
+                assert!(verify(&mut core.db, &other.secret, &other_code, None).is_err());
+            }
+            assert!(issue(&mut core.db, email, source).is_err());
+        }
+        assert!(
+            issue(&mut core.db, email, "three")
+                .unwrap()
+                .delivery
+                .is_none()
+        );
+        assert!(verify(&mut core.db, &secret, &code, None).is_ok());
+    }
+    #[test]
     fn wrong_guesses_commit_and_replacement_does_not_reset_budget() {
         let (_temp, mut core, _) = fixture();
         let (secret, code) = issued(&core, "owner@example.com");
@@ -755,6 +819,20 @@ mod tests {
         request["csrf"] = json!("wrong");
         assert!(dispatch(&shared, "/request", &request, peer).is_err());
         request["csrf"] = json!(csrf(&admin));
+        for route in [
+            "/v1/uploads",
+            "/v1/uploads/",
+            "/v1/uploads//?x=1",
+            "/v1//uploads",
+            "/v1/tokens/",
+        ] {
+            request["path"] = json!(route);
+            let err = dispatch(&shared, "/request", &request, peer).err().unwrap();
+            assert!(matches!(
+                err.to_string().as_str(),
+                "invalid_input" | "forbidden"
+            ));
+        }
         request["path"] = json!("/v1/tokens");
         request["body"] = json!({"user_id":user,"scopes":["admin"]});
         assert!(dispatch(&shared, "/request", &request, peer).is_err());
@@ -773,7 +851,7 @@ mod tests {
     fn schema_migration_audit_failure_rolls_back_auth_tables() {
         let (_temp, core, _) = fixture();
         let cfg = core.cfg.clone();
-        core.db.execute_batch("DROP TABLE pull_receipts; DROP TABLE pull_events; DROP TABLE pull_requests; DROP TABLE url_imports;DROP TABLE web_uploads;DROP TABLE web_login_limits;DROP TABLE web_sessions;DROP TABLE web_challenges;DROP TABLE web_accounts;DELETE FROM schema_migrations WHERE version>=5;CREATE TRIGGER web_schema_fault BEFORE INSERT ON audit_events WHEN NEW.action='service.schema_migration' BEGIN SELECT RAISE(ABORT,'test'); END;").unwrap();
+        core.db.execute_batch("DROP TABLE operation_actors; DROP TABLE admission_usage; DROP INDEX queued_jobs; DROP INDEX key_owner; DROP INDEX receipt_operation; DROP TABLE pull_receipts; DROP TABLE pull_events; DROP TABLE pull_requests; DROP TABLE url_imports;DROP TABLE web_uploads;DROP TABLE web_login_limits;DROP TABLE web_sessions;DROP TABLE web_challenges;DROP TABLE web_accounts;DELETE FROM schema_migrations WHERE version>=5;CREATE TRIGGER web_schema_fault BEFORE INSERT ON audit_events WHEN NEW.action='service.schema_migration' BEGIN SELECT RAISE(ABORT,'test'); END;").unwrap();
         drop(core);
         assert!(store::open(&cfg).is_err());
         let db = Connection::open(cfg.data_root.join("control/service.sqlite3")).unwrap();

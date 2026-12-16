@@ -104,6 +104,15 @@ def exercise(root):
         assert comp["head"] == head and comp["target"] == "trunk" and comp["base"] == old, comp
         assert "Binary files" in comp["changes"]["patch"] and "\\t" in comp["changes"]["patch"]
         create.update(head=head, target_oid=old)
+        # A full actor budget rejects even a valid write before the PR,
+        # receipt, event or audit can commit. Reads remain available.
+        with sqlite3.connect(root/"data/control/service.sqlite3") as limits:
+            limits.execute("INSERT INTO admission_usage VALUES('pull:user',?,unixepoch()/86400,?)",(user,32<<20))
+        call("create", key="one", status=429, **create)
+        assert not call("list",state="open")["items"]
+        with limits:
+            limits.execute("UPDATE admission_usage SET day=day-1 WHERE class='pull:user' AND subject=?",(user,))
+        limits.close()
         with ThreadPoolExecutor(2) as pool:
             results = list(pool.map(lambda key:call("create",key=key,**create),["one","two"]))
         assert {r["number"] for r in results} == {1}

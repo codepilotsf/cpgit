@@ -85,12 +85,70 @@ def preflight(args):
     return binary,free,total
 
 
-def write(path,text,mode=0o644,uid=0,gid=0):
-    path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
+def open_real_dir(path,create=False,mode=0o755):
+    path=Path(path)
     real_ancestors(path)
-    fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,mode)
-    with os.fdopen(fd,'w') as f:f.write(text);f.flush();os.fsync(f.fileno())
-    os.chown(path,uid,gid);os.chmod(path,mode)
+    fd=os.open('/',os.O_RDONLY|os.O_DIRECTORY)
+    try:
+        for part in path.parts[1:]:
+            try:
+                nxt=os.open(part,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=fd)
+            except FileNotFoundError:
+                if not create:raise
+                os.mkdir(part,mode,dir_fd=fd)
+                nxt=os.open(part,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=fd)
+            os.close(fd);fd=nxt
+        return fd
+    except Exception:
+        os.close(fd);raise
+
+
+def ensure_real_dir(parent_path,name,mode,uid=0,gid=0):
+    pfd=open_real_dir(parent_path)
+    try:
+        os.mkdir(name,mode,dir_fd=pfd)
+        dfd=os.open(name,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=pfd)
+        try:
+            if os.fstat(dfd).st_uid!=os.geteuid():
+                raise RuntimeError('Unexpected installation directory owner')
+            os.fchown(dfd,uid,gid);os.fchmod(dfd,mode)
+        finally:os.close(dfd)
+    finally:os.close(pfd)
+
+
+def ensure_host_key(directory):
+    # ssh-keygen writes both the private key and its .pub companion. Keep
+    # both relative to a pinned, root-only directory throughout generation.
+    dfd=open_real_dir(directory)
+    try:
+        meta=os.fstat(dfd)
+        if meta.st_uid!=0 or meta.st_mode&0o077:
+            raise RuntimeError('Unsafe host key directory')
+        key='ssh_host_ed25519_key'
+        try:
+            existing=os.lstat(key,dir_fd=dfd)
+        except FileNotFoundError:
+            try:os.lstat(key+'.pub',dir_fd=dfd)
+            except FileNotFoundError:pass
+            else:raise RuntimeError('Unexpected public host key')
+            subprocess.run(['ssh-keygen','-q','-t','ed25519','-N','','-f',key],
+                           cwd=f'/proc/self/fd/{dfd}',pass_fds=(dfd,),check=True,timeout=60)
+        else:
+            if not stat.S_ISREG(existing.st_mode) or existing.st_nlink!=1 or existing.st_uid!=0 or existing.st_mode&0o077:
+                raise RuntimeError('Unsafe existing host key')
+    finally:os.close(dfd)
+
+
+def write(path,text,mode=0o644,uid=0,gid=0):
+    path=Path(path)
+    real_ancestors(path)
+    dfd=open_real_dir(path.parent,create=True)
+    try:
+        fd=os.open(path.name,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,mode,dir_fd=dfd)
+        with os.fdopen(fd,'w') as f:
+            os.fchown(f.fileno(),uid,gid);os.fchmod(f.fileno(),mode)
+            f.write(text);f.flush();os.fsync(f.fileno())
+    finally:os.close(dfd)
 
 
 def install(args,binary,total):
@@ -105,10 +163,14 @@ def install(args,binary,total):
     daemon,worker,lookup,web,fetch=[pwd.getpwnam(n) for n in ACCOUNTS]
     require(len({p.pw_uid for p in (daemon,worker,lookup,web,fetch)})==5,'Service UIDs are not distinct.')
     git_gid=grp.getgrnam('gitdata').gr_gid;lookup_gid=grp.getgrnam('gitlookup').gr_gid;web_gid=grp.getgrnam('gitweb').gr_gid
-    executable=Path('/usr/local/bin/gitsvc');executable.parent.mkdir(parents=True,exist_ok=True)
-    fd=os.open(executable,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o755)
-    with os.fdopen(fd,'wb') as out,binary.open('rb') as source:shutil.copyfileobj(source,out);out.flush();os.fsync(out.fileno())
-    os.chmod(executable,0o755);os.chown(executable,0,0)
+    executable=Path('/usr/local/bin/gitsvc')
+    bin_fd=open_real_dir(executable.parent,create=True)
+    try:
+        fd=os.open(executable.name,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o755,dir_fd=bin_fd)
+        with os.fdopen(fd,'wb') as out,binary.open('rb') as source:
+            os.fchown(out.fileno(),0,0);os.fchmod(out.fileno(),0o755)
+            shutil.copyfileobj(source,out);out.flush();os.fsync(out.fileno())
+    finally:os.close(bin_fd)
     Path('/usr/local/libexec').mkdir(exist_ok=True);Path('/usr/local/libexec/gitsvc-login').symlink_to(executable);Path('/usr/local/libexec/gitsvc-askpass').symlink_to(executable)
     os.chown(args.data_root,daemon.pw_uid,git_gid);os.chmod(args.data_root,0o750)
     volume_id=str(uuid.uuid4());write(args.data_root/'.volume-id',volume_id+'\n',0o640,daemon.pw_uid,git_gid)
@@ -124,9 +186,10 @@ def install(args,binary,total):
     if args.mode=='automatic':web_config+=f'acme_email = "{args.admin_email}"\nacme_cache = "/var/lib/gitsvc-web/acme"\nacme_production = {str(args.acme_production).lower()}\n'
     write('/etc/gitsvc/web.toml',web_config)
     runtime=Path('/run/gitsvc');runtime.mkdir(mode=0o711);os.chown(runtime,daemon.pw_uid,git_gid);os.chmod(runtime,0o711)
-    home=args.data_root/'git-home';home.mkdir();os.chown(home,0,0);os.chmod(home,0o755);run('usermod','--home',home,'git')
+    ensure_real_dir(args.data_root,'git-home',0o755,0,0);home=args.data_root/'git-home';run('usermod','--home',home,'git')
     run(executable,'install-hooks')
-    hostkeys=args.data_root/'ssh-host-keys';hostkeys.mkdir();os.chmod(hostkeys,0o700);run('ssh-keygen','-q','-t','ed25519','-N','','-f',hostkeys/'ssh_host_ed25519_key')
+    ensure_real_dir(args.data_root,'ssh-host-keys',0o700)
+    ensure_host_key(args.data_root/'ssh-host-keys')
     ssh_config=(ROOT/'packaging/sshd_config').read_text().replace('Port 2222',f'Port {args.ssh_port}').replace('/var/lib/gitsvc',str(args.data_root))
     write('/etc/gitsvc/sshd_config',ssh_config)
     Path('/run/sshd').mkdir(mode=0o755,exist_ok=True)
@@ -138,7 +201,7 @@ def install(args,binary,total):
         write('/etc/systemd/system/'+name,text)
     write('/etc/systemd/system/gitsvc.service.d/30-web-mail.conf',(ROOT/'packaging/systemd/gitsvc-web-mail.conf').read_text())
     bootstrap=json.loads(run('runuser','-u','gitctl','--',executable,'init','--admin-email',args.admin_email))
-    fetch_root=args.data_root/'source-fetch';fetch_root.mkdir(mode=0o700);os.chown(fetch_root,fetch.pw_uid,fetch.pw_gid)
+    ensure_real_dir(args.data_root,'source-fetch',0o700,fetch.pw_uid,fetch.pw_gid)
     Path('/var/lib/gitsvc-fetch').mkdir(mode=0o755)
     fetch_config=(ROOT/'config/fetch.example.toml').read_text().replace('daemon_uid = 2000',f'daemon_uid = {daemon.pw_uid}').replace('worker_uid = 2004',f'worker_uid = {fetch.pw_uid}').replace('minimum_free_bytes = 5368709120',f'minimum_free_bytes = {min(5<<30,total//100*15)}')
     write('/etc/gitsvc/fetch.toml',fetch_config,0o640,0,fetch.pw_gid)

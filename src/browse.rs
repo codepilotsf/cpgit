@@ -11,7 +11,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     path::Path,
-    sync::{Arc, LazyLock},
     time::{Duration, Instant},
 };
 
@@ -33,7 +32,7 @@ struct Request {
     #[serde(default)]
     commit_page: u32,
 }
-fn authorize(core: &Core, request: &Request) -> Result<store::Repository> {
+fn authorize(core: &Core, request: &Request) -> Result<(store::Repository, String)> {
     let actor = web_auth::caller(&core.db, &request.session)?;
     let repo = core.caller_access(&actor, &request.repository, false)?;
     ensure!(
@@ -44,15 +43,10 @@ fn authorize(core: &Core, request: &Request) -> Result<store::Repository> {
     );
     ensure!(!core.shutting_down, "service unavailable");
     core.cfg.verify_volume()?;
-    Ok(repo)
+    Ok((repo, actor.user_id))
 }
 pub fn dispatch(shared: &Shared, peer: u32, body: &Value) -> Result<Reply> {
-    static SLOTS: LazyLock<Arc<tokio::sync::Semaphore>> =
-        LazyLock::new(|| Arc::new(tokio::sync::Semaphore::new(2)));
-    let _slot = SLOTS
-        .clone()
-        .try_acquire_owned()
-        .map_err(|_| anyhow::anyhow!("rate_limited"))?;
+    static SLOTS: crate::admission::Slots = crate::admission::Slots::new(2);
     let request: Request =
         serde_json::from_value(body.clone()).map_err(|_| anyhow::anyhow!("invalid_input"))?;
     ensure!(
@@ -69,12 +63,18 @@ pub fn dispatch(shared: &Shared, peer: u32, body: &Value) -> Result<Reply> {
             && request.branches_after.len() <= 1024,
         "invalid_input"
     );
+    let actor = {
+        let core = shared.lock().unwrap();
+        ensure!(core.cfg.web_uid == Some(peer), "forbidden");
+        authorize(&core, &request)?.1
+    };
+    let _slot = SLOTS.wait(&actor, &request.repository)?;
     let (mut cfg, repo, path, _lock) = {
         let core = shared
             .lock()
             .map_err(|_| anyhow::anyhow!("service unavailable"))?;
         ensure!(core.cfg.web_uid == Some(peer), "forbidden");
-        let repo = authorize(&core, &request)?;
+        let (repo, _) = authorize(&core, &request)?;
         let lock = git::lock(&core.cfg, &repo.id, false)?;
         let path = git::verify_identity(&core.cfg, &repo)?;
         (core.cfg.clone(), repo, path, lock)

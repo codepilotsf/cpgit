@@ -50,8 +50,8 @@ Excluded unless explicitly inventoried: OS/packages/binaries, DNS/firewall state
 remote storage credentials, other applications, logs outside data_root, external
 snapshots, and all changes after the backup. Keep the matching reviewed binary,
 installation package, inventory and recovery encryption key off-server too. The
-current format requires the exact service version and schema 7; it does not
-perform upgrades/downgrades. Schema 5 and 6 archives require the matching older binary
+current format requires the exact service version and schema 8; it does not
+perform upgrades/downgrades. Older archives require the matching binary
 for restore, followed by a separate upgrade. Stop the fetch socket and all
 activated fetch workers too; inventory their config/units and numeric identity.
 The data-root archive includes retained source-fetch data and its purge

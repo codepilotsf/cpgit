@@ -14,6 +14,7 @@ from pathlib import Path
 import pwd
 import shutil
 import socket
+import stat
 import time
 import subprocess
 import uuid
@@ -26,16 +27,95 @@ def run(*args, capture=False):
     return p.stdout if capture else None
 
 
+def real_ancestors(path):
+    path=Path(path)
+    if not path.is_absolute() or '..' in path.parts:
+        raise RuntimeError('use an absolute path without traversal: '+str(path))
+    for p in (path,*path.parents):
+        if p.exists() or p.is_symlink():
+            if p.is_symlink():raise RuntimeError('symlinked installation path refused: '+str(p))
+
+
+def open_real_dir(path,create=False,mode=0o755):
+    path=Path(path)
+    real_ancestors(path)
+    fd=os.open('/',os.O_RDONLY|os.O_DIRECTORY)
+    try:
+        for part in path.parts[1:]:
+            try:
+                nxt=os.open(part,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=fd)
+            except FileNotFoundError:
+                if not create:raise
+                os.mkdir(part,mode,dir_fd=fd)
+                nxt=os.open(part,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=fd)
+            os.close(fd);fd=nxt
+        return fd
+    except Exception:
+        os.close(fd);raise
+
+
+def ensure_real_dir(parent_path,name,mode,uid=0,gid=0):
+    pfd=open_real_dir(parent_path)
+    try:
+        try:os.mkdir(name,mode,dir_fd=pfd)
+        except FileExistsError:
+            if os.lstat(name,dir_fd=pfd).st_uid!=uid:
+                raise RuntimeError('Unexpected installation directory owner')
+        dfd=os.open(name,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=pfd)
+        try:
+            if os.fstat(dfd).st_uid!=uid:
+                raise RuntimeError('Unexpected installation directory owner')
+            os.fchown(dfd,uid,gid);os.fchmod(dfd,mode)
+        finally:os.close(dfd)
+    finally:os.close(pfd)
+
+
+def ensure_host_key(directory):
+    # ssh-keygen writes both the private key and its .pub companion. Keep
+    # both relative to a pinned, root-only directory throughout generation.
+    dfd=open_real_dir(directory)
+    try:
+        meta=os.fstat(dfd)
+        if meta.st_uid!=0 or meta.st_mode&0o077:
+            raise RuntimeError('Unsafe host key directory')
+        key='ssh_host_ed25519_key'
+        try:
+            existing=os.lstat(key,dir_fd=dfd)
+        except FileNotFoundError:
+            try:os.lstat(key+'.pub',dir_fd=dfd)
+            except FileNotFoundError:pass
+            else:raise RuntimeError('Unexpected public host key')
+            subprocess.run(['ssh-keygen','-q','-t','ed25519','-N','','-f',key],
+                           cwd=f'/proc/self/fd/{dfd}',pass_fds=(dfd,),check=True,timeout=60)
+        else:
+            if not stat.S_ISREG(existing.st_mode) or existing.st_nlink!=1 or existing.st_uid!=0 or existing.st_mode&0o077:
+                raise RuntimeError('Unsafe existing host key')
+    finally:os.close(dfd)
+
+
 def write(path, text, mode=0o644, uid=0, gid=0):
     path=Path(path)
-    path.parent.mkdir(parents=True,exist_ok=True)
-    temp=path.with_name(path.name+'.rehearsal-new')
-    fd=os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,mode)
+    real_ancestors(path)
+    dfd=open_real_dir(path.parent,create=True)
+    temp_name=f'{path.name}.rehearsal-{os.getpid()}-{uuid.uuid4().hex[:8]}'
+    replaced=False
     try:
-        with os.fdopen(fd,'w') as f:f.write(text);f.flush();os.fsync(f.fileno())
-        os.chmod(temp,mode);os.chown(temp,uid,gid);os.replace(temp,path)
+        fd=os.open(temp_name,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,mode,dir_fd=dfd)
+        with os.fdopen(fd,'w') as f:
+            os.fchown(f.fileno(),uid,gid);os.fchmod(f.fileno(),mode)
+            f.write(text);f.flush();os.fsync(f.fileno())
+            expected=os.fstat(f.fileno())
+            observed=os.lstat(temp_name,dir_fd=dfd)
+            if (observed.st_dev,observed.st_ino)!=(expected.st_dev,expected.st_ino):
+                raise RuntimeError('staged installation file changed before publication')
+            os.replace(temp_name,path.name,src_dir_fd=dfd,dst_dir_fd=dfd)
+            replaced=True
+        os.fsync(dfd)
     finally:
-        if temp.exists():temp.unlink()
+        if not replaced:
+            try:os.unlink(temp_name,dir_fd=dfd)
+            except FileNotFoundError:pass
+        os.close(dfd)
 
 
 def main():
@@ -61,6 +141,10 @@ def main():
             try:pwd.getpwnam(account)
             except KeyError:continue
             raise RuntimeError('pre-existing service account requires inspection: '+account)
+        for group in ['gitctl','gitdata','gitlookup']:
+            try:grp.getgrnam(group)
+            except KeyError:continue
+            raise RuntimeError('pre-existing service group requires inspection: '+group)
         state={'purpose':'cpgit-isolated-rehearsal','image':str(image),'volume_id':str(uuid.uuid4()),'bytes':20*1024**3,'phase':'intent'}
         write(state_path,json.dumps(state,indent=2)+'\n',0o600)
     # Host filesystem reservation is real: never use a sparse image for the boundary.
@@ -100,11 +184,14 @@ def main():
     run('usermod','--password','*','git')
     daemon=pwd.getpwnam('gitctl');worker=pwd.getpwnam('git');lookup=pwd.getpwnam('gitlookup')
     git_gid=grp.getgrnam('gitdata').gr_gid;lookup_gid=grp.getgrnam('gitlookup').gr_gid
-    os.chown(data,daemon.pw_uid,git_gid);os.chmod(data,0o750)
-    write(data/'.volume-id',state['volume_id']+'\n',0o640,daemon.pw_uid,git_gid)
-    # Stop the dedicated units when refreshing a partial rehearsal. Operator SSH is untouched.
+    # Stop the dedicated units before touching daemon-owned paths on refresh.
     for unit in ['gitsvc-ssh.service','gitsvc.service']:
         subprocess.run(['systemctl','stop',unit],capture_output=True)
+    dfd=open_real_dir(data)
+    try:
+        os.fchown(dfd,daemon.pw_uid,git_gid);os.fchmod(dfd,0o750)
+    finally:os.close(dfd)
+    write(data/'.volume-id',state['volume_id']+'\n',0o640,daemon.pw_uid,git_gid)
     executable=Path('/usr/local/bin/gitsvc')
     executable.parent.mkdir(exist_ok=True)
     temporary=executable.with_name('gitsvc.rehearsal-new')
@@ -124,9 +211,8 @@ def main():
     os.chmod(hooks.parent,0o755)
     if not hooks.exists():run(executable,'install-hooks')
     for name in ['pre-receive','post-receive']:assert (hooks/name).is_symlink() and (hooks/name).readlink()==executable
-    hostkeys=data/'ssh-host-keys';hostkeys.mkdir(exist_ok=True);os.chown(hostkeys,0,0);os.chmod(hostkeys,0o700)
-    hostkey=hostkeys/'ssh_host_ed25519_key'
-    if not hostkey.exists():run('ssh-keygen','-q','-t','ed25519','-N','','-f',hostkey)
+    ensure_real_dir(data,'ssh-host-keys',0o700)
+    ensure_host_key(data/'ssh-host-keys')
     sshconfig=(bundle/'packaging/sshd_config').read_text().replace('ListenAddress 0.0.0.0','ListenAddress 127.0.0.1')
     write('/etc/gitsvc/sshd_config',sshconfig)
     run('/usr/sbin/sshd','-t','-f','/etc/gitsvc/sshd_config')
@@ -138,7 +224,8 @@ def main():
     write('/etc/systemd/system/gitsvc.slice','[Unit]\nDescription=Bounded Git rehearsal resources\n[Slice]\nMemoryHigh=512M\nMemoryMax=640M\nMemorySwapMax=0\nCPUQuota=100%\nTasksMax=256\n')
     runtime=Path('/run/gitsvc');runtime.mkdir(exist_ok=True)
     os.chown(runtime,daemon.pw_uid,git_gid);os.chmod(runtime,0o711)
-    home=data/'git-home';home.mkdir(exist_ok=True);os.chown(home,0,0);os.chmod(home,0o755)
+    ensure_real_dir(data,'git-home',0o755,0,0)
+    home=data/'git-home'
     run('usermod','--home',home,'git')
     token=data/'control/rehearsal-operator-token'
     if not (data/'control/service.sqlite3').exists():

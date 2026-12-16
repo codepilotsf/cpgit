@@ -8,7 +8,7 @@ use std::{
     os::unix::fs::{MetadataExt, PermissionsExt},
 };
 
-pub const SCHEMA_VERSION: i64 = 7;
+pub const SCHEMA_VERSION: i64 = 8;
 
 pub fn open(cfg: &Config) -> Result<Connection> {
     let path = cfg.data_root.join("control/service.sqlite3");
@@ -184,6 +184,34 @@ pub fn open(cfg: &Config) -> Result<Connection> {
         tx.execute("INSERT INTO schema_migrations VALUES(7,?)", [now()])?;
         tx.commit()?;
     }
+    if version < 8 {
+        let tx = db.transaction()?;
+        tx.execute_batch(
+            "CREATE TABLE admission_usage(class TEXT NOT NULL, subject TEXT NOT NULL,
+             day INTEGER NOT NULL, used INTEGER NOT NULL, PRIMARY KEY(class,subject));
+             CREATE TABLE operation_actors(operation_id TEXT PRIMARY KEY REFERENCES operations ON DELETE CASCADE,
+             actor TEXT NOT NULL REFERENCES users);
+             INSERT INTO operation_actors SELECT operation_id,actor FROM url_imports;
+             INSERT OR IGNORE INTO operation_actors
+                SELECT o.id,u.id FROM operations o JOIN audit_events e ON e.target=o.repository_id
+                JOIN users u ON u.id=e.actor WHERE o.status IN ('pending','running')
+                AND e.result='intent' AND (e.correlation_id=o.id OR json_extract(e.details,'$.operation_id')=o.id);
+             CREATE INDEX queued_jobs ON operations(created_at,id) WHERE status IN ('pending','running');
+             CREATE INDEX key_owner ON ssh_keys(user_id,created_at);
+             CREATE INDEX receipt_operation ON idempotency_records(json_extract(response,'$.operation_id'));"
+        )?;
+        audit(
+            &tx,
+            "service",
+            "service.schema_migration",
+            "service",
+            "completed",
+            &id(),
+            json!({"schema_version":8}),
+        )?;
+        tx.execute("INSERT INTO schema_migrations VALUES(8,?)", [now()])?;
+        tx.commit()?;
+    }
     Ok(db)
 }
 
@@ -256,6 +284,14 @@ pub fn rename_clone_name(db: &Connection, repo: &str, name: &str) -> Result<()> 
         )
         .optional()?;
     ensure!(owner.as_deref().is_none_or(|id| id == repo), "conflict");
+    if owner.is_none() {
+        let count: i64 = db.query_row(
+            "SELECT count(*) FROM repository_routes WHERE repository_id=?",
+            [repo],
+            |r| r.get(0),
+        )?;
+        ensure!(count < 32, "rate_limited");
+    }
     db.execute(
         "UPDATE repository_routes SET active=0 WHERE repository_id=? AND active=1",
         [repo],

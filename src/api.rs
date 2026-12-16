@@ -394,6 +394,7 @@ pub(crate) fn manage_as(
             .optional()?;
         if let Some((digest, response, status)) = prior {
             ensure!(digest == hash, "conflict");
+            ensure!(status != 404, "not_found");
             return Ok(Reply(status, serde_json::from_str(&response)?));
         }
     }
@@ -413,12 +414,51 @@ pub(crate) fn manage_as(
     }
     core.db.execute_batch("BEGIN IMMEDIATE")?;
     let result = (|| {
+        let actor = &caller.user_id;
+        let repo = match parts.as_slice() {
+            ["v1", "repositories", repo, ..] => Some(*repo),
+            _ => None,
+        };
+        // Reserve before applying potentially large snapshots. Failed
+        // validation rolls back the counters together with the mutation.
+        let emergency = matches!(
+            parts.as_slice(),
+            ["v1", "emergency-denies", ..]
+                | ["v1", "keys", _, "revoke"]
+                | ["v1", "repositories", _, "purge"]
+                | ["v1", "users", _]
+        );
+        let cost = 4096 + body.to_string().len();
+        if !emergency {
+            git::capacity(&core.cfg, core.reserved(), cost as u64)?;
+            crate::admission::metadata(&core.db, "management", actor, None, cost)?;
+        }
         let reply = mutate(core, caller, method, &parts, headers, &body, request)?;
+        let repo = repo.or_else(|| reply.1["repository_id"].as_str());
+        if !emergency && let Some(repo) = repo {
+            crate::admission::charge(&core.db, "management:repo", repo, cost as i64, 128 << 20)?;
+        }
+        if let Some(op) = reply.1["operation_id"].as_str() {
+            core.db.execute("INSERT INTO operation_actors VALUES(?,?) ON CONFLICT(operation_id) DO UPDATE SET actor=excluded.actor", params![op,actor])?;
+            if !emergency {
+                let count: i64 = core.db.query_row("SELECT count(*) FROM operations o JOIN operation_actors a ON a.operation_id=o.id WHERE o.status IN ('pending','running') AND a.actor=?", [actor], |r| r.get(0))?;
+                ensure!(count <= 16, "rate_limited");
+            }
+        }
         if let Some(key) = key {
             ensure!(
                 !matches!(parts.as_slice(), ["v1", "tokens"]),
                 "invalid_input"
             );
+            if !matches!(parts.as_slice(), ["v1", "repositories", _, "purge"]) {
+                crate::admission::metadata(
+                    &core.db,
+                    "receipt",
+                    &caller.user_id,
+                    repo,
+                    1024 + reply.1.to_string().len(),
+                )?;
+            }
             core.db.execute("INSERT INTO idempotency_records(caller,key,digest,response,status,created_at) VALUES(?,?,?,?,?,?)",params![caller.token_id,key,hash,reply.1.to_string(),reply.0,now()])?;
         }
         Ok(reply)
@@ -442,12 +482,10 @@ pub(crate) fn manage_as(
                 .find(|p| crate::valid_id(p))
                 .copied()
                 .unwrap_or("service");
-            store::audit(
-                &core.db,
+            core.audit_denial(
                 &caller.user_id,
                 "management.mutation",
                 target,
-                "denied",
                 request,
                 json!({"method":method}),
             )?;
@@ -838,6 +876,10 @@ fn mutate(
                 |r| r.get(0),
             )?;
             ensure!(!duplicate, "conflict");
+            let (active, recent):(i64,i64) = core.db.query_row(
+                "SELECT count(*) FILTER(WHERE revoked_at IS NULL), count(*) FILTER(WHERE created_at>=?) FROM ssh_keys WHERE user_id=?",
+                params![now()-3600,uid], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            ensure!(active < 16 && recent < 8, "rate_limited");
             let kid = id();
             core.db.execute("INSERT INTO ssh_keys(id,user_id,public_key,fingerprint,label,created_at) VALUES(?,?,?,?,?,?)",params![kid,uid,public,fingerprint,name,now()])?;
             store::bump(&core.db)?;
@@ -868,20 +910,22 @@ fn mutate(
                         && caller.repositories.is_empty()),
                 "forbidden"
             );
-            core.db.execute(
-                "UPDATE ssh_keys SET revoked_at=COALESCE(revoked_at,?) WHERE id=?",
+            if core.db.execute(
+                "UPDATE ssh_keys SET revoked_at=? WHERE id=? AND revoked_at IS NULL",
                 params![now(), kid],
-            )?;
-            store::bump(&core.db)?;
-            store::audit(
-                &core.db,
-                actor,
-                "key.revoke",
-                kid,
-                "completed",
-                request,
-                json!({}),
-            )?;
+            )? == 1
+            {
+                store::bump(&core.db)?;
+                store::audit(
+                    &core.db,
+                    actor,
+                    "key.revoke",
+                    kid,
+                    "completed",
+                    request,
+                    json!({}),
+                )?;
+            }
             json!({"id":kid,"enforcement":enforcement(core,|s|s.key==*kid)})
         }
         ("POST", ["v1", "tokens"]) => {
@@ -1018,6 +1062,10 @@ fn mutate(
             ensure!(memberships.len() <= 10000, "invalid_input");
             let mut seen = std::collections::HashSet::new();
             for member in memberships {
+                ensure!(
+                    member.as_object().is_some_and(|m| m.len() == 2),
+                    "invalid_input"
+                );
                 let uid = text(member, "user_id")?;
                 let role = text(member, "role")?;
                 ensure!(
@@ -1420,12 +1468,13 @@ fn mutate(
     Ok(Reply(result, output))
 }
 pub fn operation_insert(core: &Core, op: &str, kind: &str, repo: &str, phase: &str) -> Result<()> {
-    let queued: i64 = core.db.query_row(
-        "SELECT count(*) FROM operations WHERE status IN('pending','running')",
-        [],
-        |r| r.get(0),
-    )?;
-    ensure!(queued < 256, "session admission limit");
+    let (total, local, exports):(i64,i64,i64) = core.db.query_row(
+        "SELECT count(*),count(*) FILTER(WHERE repository_id=?1),count(*) FILTER(WHERE repository_id=?1 AND kind='export') FROM operations WHERE status IN ('pending','running')",
+        [repo], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
+    ensure!(
+        total < 256 && local < 4 && (kind != "export" || exports == 0),
+        "session admission limit"
+    );
     core.db.execute("INSERT INTO operations(id,kind,repository_id,phase,status,created_at,updated_at) VALUES(?,?,?,?,'pending',?,?)",params![op,kind,repo,phase,now(),now()])?;
     Ok(())
 }

@@ -42,6 +42,7 @@ pub struct Config {
     pub minimum_free_percent: u64,
     pub minimum_free_inodes: u64,
     pub receive_timeout_seconds: u64,
+    pub git_idle_seconds: u32,
     pub max_refs: usize,
     pub max_objects: usize,
     pub export_expiry_seconds: i64,
@@ -84,6 +85,7 @@ impl Default for Config {
             minimum_free_percent: 15,
             minimum_free_inodes: 1024,
             receive_timeout_seconds: 900,
+            git_idle_seconds: 45,
             max_refs: 10000,
             max_objects: 200000,
             export_expiry_seconds: 86400,
@@ -175,6 +177,7 @@ impl Config {
                 && self.max_blob_bytes > 0
                 && self.max_receive_pack_bytes > 0
                 && self.receive_timeout_seconds > 0
+                && self.git_idle_seconds > 0
                 && self.default_repository_bytes > 0
                 && self.max_refs > 0
                 && self.max_refs <= 10000

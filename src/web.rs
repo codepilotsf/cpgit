@@ -154,6 +154,7 @@ mod axum_uri {
 struct App {
     cfg: Arc<WebConfig>,
     slots: Arc<Semaphore>,
+    bodies: Arc<Semaphore>,
 }
 #[derive(Clone)]
 pub(super) struct Browser {
@@ -354,32 +355,50 @@ fn parse_form(data: &[u8]) -> Result<BTreeMap<String, String>> {
     }
     Ok(out)
 }
-async fn handle(State(app): State<App>, req: Request<Body>) -> Response {
-    let Ok(_permit) = app.slots.clone().try_acquire_owned() else {
-        return headers(
-            (
-                StatusCode::SERVICE_UNAVAILABLE,
-                "The web service is busy. Try again shortly.",
-            )
-                .into_response(),
-        );
-    };
+async fn handle(
+    State(app): State<App>,
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<SocketAddr>,
+    req: Request<Body>,
+) -> Response {
+    use axum::body::HttpBody;
     let cfg = app.cfg.clone();
     let method = req.method().to_string();
     let path = req.uri().path().to_owned();
     let query = req.uri().query().unwrap_or("").to_owned();
     let head = req.headers().clone();
-    let body = match tokio::time::timeout(
-        Duration::from_secs(5),
-        to_bytes(req.into_body(), 1 << 20),
-    )
-    .await
-    {
-        Ok(Ok(v)) => v,
-        _ => return headers(StatusCode::PAYLOAD_TOO_LARGE.into_response()),
+    let body = if req.body().is_end_stream() {
+        axum::body::Bytes::new()
+    } else {
+        if method != "POST" {
+            return headers(StatusCode::BAD_REQUEST.into_response());
+        }
+        static PEERS: crate::admission::Slots = crate::admission::Slots::new(32);
+        let _peer = if cfg.automatic_https {
+            let ip = peer.ip().to_canonical().to_string();
+            let Ok(permit) = PEERS.acquire(&ip, &ip) else {
+                return headers(StatusCode::TOO_MANY_REQUESTS.into_response());
+            };
+            Some(permit)
+        } else {
+            None
+        };
+        let Ok(_body) = app.bodies.try_acquire() else {
+            return headers(StatusCode::SERVICE_UNAVAILABLE.into_response());
+        };
+        match tokio::time::timeout(Duration::from_secs(5), to_bytes(req.into_body(), 1 << 20)).await
+        {
+            Ok(Ok(v)) => v,
+            _ => return headers(StatusCode::PAYLOAD_TOO_LARGE.into_response()),
+        }
     };
-    let result =
-        tokio::task::spawn_blocking(move || route(cfg, &method, &path, &query, &head, &body)).await;
+    let Ok(permit) = app.slots.clone().try_acquire_owned() else {
+        return headers(StatusCode::SERVICE_UNAVAILABLE.into_response());
+    };
+    let result = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        route(cfg, &method, &path, &query, &head, &body, peer.ip())
+    })
+    .await;
     let mut response = headers(match result {
         Ok(Ok(v)) => v,
         Ok(Err(e)) => failure(e),
@@ -400,6 +419,7 @@ fn route(
     query: &str,
     head: &HeaderMap,
     body: &[u8],
+    peer: std::net::IpAddr,
 ) -> Result<Response> {
     ensure!(
         head.get_all("host").iter().count() == 1
@@ -462,10 +482,16 @@ fn route(
         );
         let mut res;
         if path == "/login" {
+            // The loopback proxy owns IP throttling. Never trust client headers.
+            let source = if cfg.automatic_https {
+                crate::digest(peer.to_canonical().to_string().as_bytes())
+            } else {
+                crate::digest(saved_nonce.as_bytes())
+            };
             let result = rpc(
                 &cfg,
                 "/login/request",
-                &json!({"email":form.get("email").context("invalid_input")?}),
+                &json!({"email":form.get("email").context("invalid_input")?,"source":source}),
             )?;
             res = redirect("/login");
             set_cookie(
@@ -565,14 +591,12 @@ fn route(
     Ok(html(pages::render(&browser, path, &params)?))
 }
 fn download(browser: &Browser, path: &str) -> Result<Response> {
-    static DOWNLOAD_SLOTS: std::sync::LazyLock<Arc<Semaphore>> =
-        std::sync::LazyLock::new(|| Arc::new(Semaphore::new(4)));
-    let permit = DOWNLOAD_SLOTS
-        .clone()
-        .try_acquire_owned()
-        .map_err(|_| anyhow::anyhow!("service:429:download_limit"))?;
+    static DOWNLOAD_SLOTS: crate::admission::Slots = crate::admission::Slots::new(4);
     let parts: Vec<_> = path.split('/').collect();
-    ensure!(parts.len() == 4 && crate::valid_id(parts[2]), "not_found");
+    ensure!(
+        parts.len() == 4 && crate::valid_id(parts[2]) && matches!(parts[3], "manifest" | "bundle"),
+        "not_found"
+    );
     let op = parts[2];
     let chunk = browser.get(&format!("/v1/exports/{op}/content?offset=0"))?;
     if parts[3] == "manifest" {
@@ -583,7 +607,16 @@ fn download(browser: &Browser, path: &str) -> Result<Response> {
         );
         return Ok(res);
     }
-    ensure!(parts[3] == "bundle", "not_found");
+    let permit = DOWNLOAD_SLOTS
+        .acquire(
+            browser.info["user_id"]
+                .as_str()
+                .context("invalid session")?,
+            chunk["manifest"]["repository_id"]
+                .as_str()
+                .context("invalid artifact")?,
+        )
+        .map_err(|_| anyhow::anyhow!("service:429:download_limit"))?;
     let bytes = chunk["manifest"]["bundle_bytes"]
         .as_u64()
         .context("invalid artifact")?;
@@ -592,7 +625,9 @@ fn download(browser: &Browser, path: &str) -> Result<Response> {
     let browser = browser.clone();
     let op = op.to_owned();
     // One bounded chunk is buffered; authorization is rechecked for every chunk.
+    let runtime = tokio::runtime::Handle::current();
     std::thread::spawn(move || {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(900);
         let _permit = permit;
         use base64::Engine;
         let work = (|| -> Result<()> {
@@ -600,7 +635,21 @@ fn download(browser: &Browser, path: &str) -> Result<Response> {
             loop {
                 let data = base64::engine::general_purpose::STANDARD
                     .decode(chunk["data"].as_str().context("invalid artifact")?)?;
-                if sender.blocking_send(Ok(data)).is_err() {
+                let sent = runtime.block_on(async {
+                    let now = tokio::time::Instant::now();
+                    if now >= deadline {
+                        return false;
+                    }
+                    matches!(
+                        tokio::time::timeout_at(
+                            deadline.min(now + Duration::from_secs(15)),
+                            sender.send(Ok(data))
+                        )
+                        .await,
+                        Ok(Ok(()))
+                    )
+                });
+                if !sent {
                     return Ok(());
                 }
                 if chunk["eof"] == true {
@@ -612,7 +661,7 @@ fn download(browser: &Browser, path: &str) -> Result<Response> {
             Ok(())
         })();
         if work.is_err() {
-            let _ = sender.blocking_send(Err(std::io::Error::other("download interrupted")));
+            let _ = sender.try_send(Err(std::io::Error::other("download interrupted")));
         }
     });
     let mut res =
@@ -641,6 +690,7 @@ pub async fn serve(path: &Path) -> Result<()> {
     let app = Router::new().fallback(handle).with_state(App {
         cfg: Arc::new(cfg.clone()),
         slots: Arc::new(Semaphore::new(32)),
+        bodies: Arc::new(Semaphore::new(32)),
     });
     if cfg.automatic_https {
         use tokio_stream::StreamExt;
@@ -688,7 +738,7 @@ pub async fn serve(path: &Path) -> Result<()> {
         let result = axum_server::from_tcp(listener)?
             .acceptor(acceptor)
             .handle(handle)
-            .serve(app.into_make_service())
+            .serve(app.into_make_service_with_connect_info::<SocketAddr>())
             .await;
         redirect_task.abort();
         certificate_task.abort();
@@ -700,9 +750,12 @@ pub async fn serve(path: &Path) -> Result<()> {
             listener.local_addr()?,
             cfg.public_origin
         );
-        axum::serve(listener, app)
-            .with_graceful_shutdown(shutdown())
-            .await?;
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(shutdown())
+        .await?;
     }
     Ok(())
 }
@@ -731,9 +784,10 @@ mod tests {
     #[test]
     fn origin_and_cookie_guards_do_not_trust_proxy_headers() {
         let cfg = Arc::new(config());
+        let peer = cfg.listen.ip();
         let mut headers = HeaderMap::new();
         headers.insert("host", "127.0.0.1:8080".parse().unwrap());
-        let res = route(cfg.clone(), "GET", "/login", "", &headers, b"").unwrap();
+        let res = route(cfg.clone(), "GET", "/login", "", &headers, b"", peer).unwrap();
         assert_eq!(res.status(), 200);
         assert!(
             res.headers()["set-cookie"]
@@ -753,13 +807,14 @@ mod tests {
                 "/login",
                 "",
                 &headers,
-                b"email=owner%40example.com"
+                b"email=owner%40example.com",
+                peer
             )
             .is_err()
         );
         headers.insert("host", "attacker.example".parse().unwrap());
         headers.insert("x-forwarded-host", "127.0.0.1:8080".parse().unwrap());
-        assert!(route(cfg, "GET", "/login", "", &headers, b"").is_err());
+        assert!(route(cfg, "GET", "/login", "", &headers, b"", peer).is_err());
         let mut headers = HeaderMap::new();
         headers.append("cookie", format!("a={}", "a".repeat(64)).parse().unwrap());
         headers.append("cookie", format!("a={}", "b".repeat(64)).parse().unwrap());

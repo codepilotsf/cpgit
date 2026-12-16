@@ -38,7 +38,7 @@ enroll the administrator email, then sign in with an emailed code. See the
 [browser installation and security guide](docs/web.md) for both modes, existing
 identity enrollment, package contents and target acceptance checks.
 
-The current source uses schema 7. Before upgrading an existing installation,
+The current source uses schema 8. Before upgrading an existing installation,
 read the [upgrade guidance](docs/pull-requests.md) and [recovery runbook](docs/backup-recovery.md).
 Keep the matching binary for older backups.
 
