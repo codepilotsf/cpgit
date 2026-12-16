@@ -176,8 +176,9 @@ target acceptance checks.
 1. **Sign in to the console:** open `https://git.example.com`, enter your
    administrator email, and enter the 8-digit code sent over SMTP. If a code
    does not arrive, check `sudo journalctl -u gitsvc -n 30`.
-2. **Add your SSH public key:** open **SSH keys** in the sidebar and add your
-   personal Ed25519 or RSA (>= 3072-bit) public key.
+2. **Add your SSH public key:** open **My SSH keys** beside **Sign out** in the
+   sidebar (or navigation menu on small screens) and add your personal Ed25519
+   or RSA (>= 3072-bit) public key.
 3. **Create or import a repository:** click **New repository** to create an
    empty repository, or choose **Import from URL** to copy branches, tags, and
    history from any public or private HTTPS Git host.
@@ -196,9 +197,10 @@ target acceptance checks.
    ```
    To serve Git and administration together on port 22, see
    [shared SSH on port 22](docs/operations.md#shared-ssh-on-port-22).
-5. **Invite your team:** open **Users** to add teammates with their email
-   addresses, then assign **Reader**, **Writer**, or **Repository admin** roles
-   on each repository.
+5. **Invite your team** from **Users** → **New user**. Enter a name and email
+   address. Select **Send invitation email** to send a link to the sign-in
+   page, where the recipient can request a one-time code. Assign **Reader**,
+   **Writer**, or **Repository admin** roles on each repository separately.
 
 ---
 

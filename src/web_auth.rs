@@ -7,7 +7,10 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use axum::http::HeaderMap;
-use lettre::{Message, SmtpTransport, Transport, transport::smtp::authentication::Credentials};
+use lettre::{
+    Message, SmtpTransport, Transport, message::MultiPart,
+    transport::smtp::authentication::Credentials,
+};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -19,9 +22,77 @@ use std::{
     time::Duration,
 };
 use subtle::ConstantTimeEq;
+use tokio::sync::{Semaphore, SemaphorePermit};
 
 pub const SESSION_SECONDS: i64 = 12 * 3600;
 const OTP_SECONDS: i64 = 600;
+const MAIL_WORKERS: usize = 4;
+static MAIL_SLOTS: Semaphore = Semaphore::const_new(MAIL_WORKERS);
+static INVITATION_SLOTS: Semaphore = Semaphore::const_new(MAIL_WORKERS - 1);
+
+fn validate_public_origin(value: &str, development: bool) -> Result<String> {
+    // Only a bare origin may be included in the invitation, with no userinfo,
+    // path, query or fragment. Use the URL parser to check the host and port.
+    let (_, authority) = value.split_once("://").context("invalid_input")?;
+    ensure!(
+        value.len() <= 270
+            && !authority.ends_with(':')
+            && authority
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b)),
+        "invalid_input"
+    );
+    let url = url::Url::parse(value).map_err(|_| anyhow::anyhow!("invalid_input"))?;
+    let local = match url.host() {
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        _ => false,
+    };
+    ensure!(
+        url.port() != Some(0)
+            && (url.scheme() == "https" || (development && local && url.scheme() == "http")),
+        "invalid_input"
+    );
+    Ok(url.origin().ascii_serialization())
+}
+
+fn invitation_bodies(origin: &str) -> (String, String) {
+    let link = format!("{origin}/login");
+    let escaped = crate::web::escape_html(&link);
+    let host = crate::web::escape_html(origin.split_once("://").map_or(origin, |(_, host)| host));
+    let instructions = "Enter this email address to get a one-time sign-in code. The code is valid for 10 minutes.";
+    let note = "If you weren't expecting this invitation, ignore this email.";
+    let text =
+        format!("You're invited to cpgit.\n\nSign in at {link}\n\n{instructions}\n\n{note}\n");
+    let html = format!(
+        r##"<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>You're invited to cpgit</title></head>
+<body style="margin:0;background:#f6f8fa;color:#1f2937;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f6f8fa">
+<tr><td align="center" style="padding:32px 16px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#fff;border:1px solid #dce2e9;border-radius:8px">
+<tr><td style="padding:28px;text-align:left">
+<p style="margin:0 0 20px;font-size:15px;font-weight:600;color:#556274;overflow-wrap:anywhere">{host}</p>
+<h1 style="margin:0 0 12px;font-size:23px;line-height:1.3">You're invited to cpgit</h1>
+<p style="margin:0 0 20px;font-size:15px;line-height:1.5">{instructions}</p>
+<a href="{escaped}" style="display:inline-block;background-color:#245bd6;color:#fff;text-decoration:none;font-size:15px;font-weight:600;line-height:1.4;padding:11px 20px;border-radius:6px">Sign in</a>
+<p style="margin:24px 0 0;font-size:13px;line-height:1.5;color:#556274">{note}</p>
+</td></tr></table>
+</td></tr></table>
+</body></html>"##
+    );
+    (text, html)
+}
+fn invitation_message(from: &str, address: &str, origin: &str) -> Result<Message> {
+    let (text, html) = invitation_bodies(origin);
+    Ok(Message::builder()
+        .from(from.parse()?)
+        .to(address.parse()?)
+        .subject("You're invited to cpgit")
+        .multipart(MultiPart::alternative_plain_html(text, html))?)
+}
 
 pub fn normalize_email(value: &str) -> Result<String> {
     let value = value.trim().to_ascii_lowercase();
@@ -103,7 +174,7 @@ impl MailConfig {
         );
         Ok(value)
     }
-    fn deliver(&self, address: &str, code: &str) -> Result<()> {
+    fn transport(&self) -> Result<SmtpTransport> {
         let mut builder = match self.tls.as_str() {
             "implicit" => SmtpTransport::relay(&self.server)?,
             "starttls" => SmtpTransport::starttls_relay(&self.server)?,
@@ -115,9 +186,18 @@ impl MailConfig {
         if let (Some(user), Some(password)) = (&self.username, &self.password) {
             builder = builder.credentials(Credentials::new(user.clone(), password.clone()));
         }
-        let message=Message::builder().from(self.from.parse()?).to(address.parse()?).subject("Your cpgit sign-in code").body(format!("Your cpgit sign-in code is {code}.\n\nIt expires in 10 minutes and works once. If you did not request this code, ignore this email.\n"))?;
-        builder.build().send(&message)?;
+        Ok(builder.build())
+    }
+    fn send(&self, message: Message) -> Result<()> {
+        self.transport()?.send(&message)?;
         Ok(())
+    }
+    fn deliver(&self, address: &str, code: &str) -> Result<()> {
+        let message=Message::builder().from(self.from.parse()?).to(address.parse()?).subject("Your cpgit sign-in code").body(format!("Your cpgit sign-in code is {code}.\n\nIt expires in 10 minutes and works once. If you did not request this code, ignore this email.\n"))?;
+        self.send(message)
+    }
+    fn deliver_invitation(&self, address: &str, origin: &str) -> Result<()> {
+        self.send(invitation_message(&self.from, address, origin)?)
     }
 }
 struct Challenge {
@@ -305,32 +385,33 @@ pub fn dispatch(shared: &Shared, path: &str, body: &Value, peer_uid: u32) -> Res
             )?;
             (prepare(&core.db, field(body, "email")?)?, mail)
         };
-        if let Some((email, code)) = challenge.delivery {
-            static MAIL_SLOTS: std::sync::LazyLock<std::sync::Arc<tokio::sync::Semaphore>> =
-                std::sync::LazyLock::new(|| std::sync::Arc::new(tokio::sync::Semaphore::new(4)));
-            if let Ok(permit) = MAIL_SLOTS.clone().try_acquire_owned() {
-                let shared = shared.clone();
-                let key = digest(challenge.secret.as_bytes());
-                std::thread::spawn(move || {
-                    let _permit = permit;
-                    // Return immediately for both known and unknown emails.
-                    // Neither SMTP latency nor delivery failure is an account oracle.
-                    if mail.deliver(&email, &code).is_ok() {
-                        if let Ok(core) = shared.lock() {
-                            let _ = core.db.execute(
-                                "UPDATE web_challenges SET delivered=1 WHERE id_hash=?",
-                                [key],
-                            );
-                        }
-                    } else {
-                        eprintln!(
-                            "gitsvc: sign-in email delivery failed; check the private mail configuration"
+        if let Some((email, code)) = challenge.delivery
+            && let Ok(permit) = MAIL_SLOTS.try_acquire()
+        {
+            let shared = shared.clone();
+            let key = digest(challenge.secret.as_bytes());
+            std::thread::spawn(move || {
+                let _permit = permit;
+                // Return immediately for both known and unknown emails.
+                // Neither SMTP latency nor delivery failure is an account oracle.
+                if mail.deliver(&email, &code).is_ok() {
+                    if let Ok(core) = shared.lock() {
+                        let _ = core.db.execute(
+                            "UPDATE web_challenges SET delivered=1 WHERE id_hash=?",
+                            [key],
                         );
                     }
-                });
-            }
+                } else {
+                    eprintln!(
+                        "gitsvc: sign-in email delivery failed; check the private mail configuration"
+                    );
+                }
+            });
         }
         return Ok(Reply(200, json!({"challenge":challenge.secret})));
+    }
+    if path == "/admin/create_user" {
+        return create_user(shared, body);
     }
     let mut core = shared.lock().unwrap();
     if path == "/login/verify" {
@@ -410,6 +491,92 @@ pub fn dispatch(shared: &Shared, path: &str, body: &Value, peer_uid: u32) -> Res
         body.get("body").cloned().unwrap_or(json!({})),
         &id(),
     )
+}
+fn create_user(shared: &Shared, body: &Value) -> Result<Reply> {
+    let session = field(body, "session")?;
+    let mut core = shared
+        .lock()
+        .map_err(|_| anyhow::anyhow!("service unavailable"))?;
+    let actor = caller(&core.db, session)?;
+    ensure!(actor.admin, "forbidden");
+    check_csrf(body, session)?;
+    let display_name = field(body, "display_name")?;
+    let recipient = normalize_email(field(body, "email")?)?;
+    let invite = body["invite"].as_bool().context("invalid_input")?;
+    let origin = if invite {
+        Some(validate_public_origin(
+            field(body, "public_origin")?,
+            core.cfg.development,
+        )?)
+    } else {
+        None
+    };
+    // The invitation can only accompany a fresh, audited creation. The same
+    // normalized address is committed and used for the SMTP envelope.
+    let mut reply = crate::api::manage_as(
+        &mut core,
+        &actor,
+        "POST",
+        "/v1/users",
+        "",
+        &HeaderMap::new(),
+        json!({"display_name":display_name,"email":recipient}),
+        &id(),
+    )?;
+    if let Some(origin) = origin {
+        let mail_path = core.cfg.web_mail_file.clone();
+        let development = core.cfg.development;
+        drop(core);
+        reply.1["invitation"] = json!(send_invitation(
+            mail_path.as_deref(),
+            development,
+            recipient,
+            origin
+        ));
+    }
+    Ok(reply)
+}
+
+// Invitations share the delivery limit but cannot occupy the last sign-in slot.
+fn invitation_permits() -> Option<(SemaphorePermit<'static>, SemaphorePermit<'static>)> {
+    let invitation = INVITATION_SLOTS.try_acquire().ok()?;
+    Some((invitation, MAIL_SLOTS.try_acquire().ok()?))
+}
+
+fn send_invitation(
+    path: Option<&Path>,
+    development: bool,
+    recipient: String,
+    origin: String,
+) -> &'static str {
+    let Some(permits) = invitation_permits() else {
+        return "busy";
+    };
+    let Some(mail) = path.and_then(|path| MailConfig::load(path, development).ok()) else {
+        eprintln!("gitsvc: invitation email unavailable, check the private mail configuration");
+        return "failed";
+    };
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    let worker = std::thread::Builder::new().spawn(move || {
+        let _permits = permits;
+        let sent = mail.deliver_invitation(&recipient, &origin).is_ok();
+        if !sent {
+            eprintln!(
+                "gitsvc: invitation email delivery failed, check the private mail configuration"
+            );
+        }
+        let _ = sender.send(sent);
+    });
+    if worker.is_err() {
+        return "failed";
+    }
+    // The private RPC times out after 10 seconds. An SMTP worker can still
+    // finish after this wait, so a timeout must not imply a definite failure.
+    match receiver.recv_timeout(Duration::from_secs(6)) {
+        Ok(true) => "accepted",
+        Ok(false) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => "failed",
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => "unconfirmed",
+    }
 }
 fn upload(
     core: &mut crate::policy::Core,
@@ -795,5 +962,72 @@ mod tests {
                 .unwrap(),
             store::SCHEMA_VERSION
         );
+    }
+    #[test]
+    fn slow_invitations_leave_capacity_for_sign_in() {
+        let invitations: Vec<_> = (1..MAIL_WORKERS)
+            .map(|_| invitation_permits().unwrap())
+            .collect();
+        assert!(invitation_permits().is_none());
+        let sign_in = MAIL_SLOTS.try_acquire().unwrap();
+        assert!(MAIL_SLOTS.try_acquire().is_err());
+        drop(invitations);
+        assert!(invitation_permits().is_some());
+        drop(sign_in);
+        assert_eq!(MAIL_SLOTS.available_permits(), MAIL_WORKERS);
+    }
+
+    #[test]
+    fn invitation_origin_and_multipart_content_are_strict() {
+        assert_eq!(
+            validate_public_origin("https://git.example.test", false).unwrap(),
+            "https://git.example.test"
+        );
+        assert!(validate_public_origin("http://127.0.0.1:8080", true).is_ok());
+        assert!(validate_public_origin("http://[::1]:8080", true).is_ok());
+        for (origin, development) in [
+            ("http://127.0.0.1:8080", false),
+            ("http://git.example.test", true),
+            ("https://user:pass@git.example.test", false),
+            ("https://git.example.test/", false),
+            ("https://git.example.test/login", false),
+            ("https://git.example.test?x=1", false),
+            ("https://git.example.test#fragment", false),
+            ("https://git.example.test:0", false),
+            ("https://git.example.test:65536", false),
+            ("https://git.example.test:bad", false),
+            ("https://", false),
+            ("ftp://git.example.test", false),
+        ] {
+            assert!(
+                validate_public_origin(origin, development).is_err(),
+                "{origin}"
+            );
+        }
+        let message = invitation_message(
+            "cpgit@example.com",
+            "person@example.com",
+            "https://git.example.test",
+        )
+        .unwrap();
+        let raw = String::from_utf8(message.formatted()).unwrap();
+        for expected in [
+            "Subject: You're invited to cpgit",
+            "multipart/alternative",
+            "text/plain",
+            "text/html",
+            "https://git.example.test/login",
+        ] {
+            assert!(raw.contains(expected), "{expected}");
+        }
+        assert!(!raw.contains("<img"));
+        assert!(!raw.contains('?'));
+        let (text, html) = invitation_bodies("https://git.example.test");
+        assert!(text.contains("https://git.example.test/login"));
+        assert!(text.contains("valid for 10 minutes"));
+        assert!(text.contains("ignore this email"));
+        assert!(html.contains("<a href=\"https://git.example.test/login\""));
+        assert!(html.contains("background-color:#245bd6"));
+        assert!(html.contains(">Sign in</a>"));
     }
 }

@@ -5,17 +5,31 @@ It does not need CP Hub, Node, a JavaScript build service, another database, or 
 public management API. The daemon remains the source of permission and lifecycle
 truth. Browser access does not replace native Git/OpenSSH transport.
 
-Service admins manage users, email enrollment, repositories, memberships, storage
-and audit. Regular users see permitted repositories and manage their own personal
-SSH keys. Current repository admins manage those repositories. Every browser
-request checks current policy; navigation visibility is not authorization.
+Service admins manage accounts, repositories, memberships, storage and audit.
+Repository admins manage their repositories. Every request checks current
+permissions.
 
-The **Users** page shows enabled accounts with email sign-in by default.
-**You** marks the current account. **Other access** lists enabled accounts
-without email sign-in and shows whether they have an unrevoked SSH key,
-a current API token, both or neither. **Disabled** lists inactive accounts.
-Each filter shows the total across all pages. Selecting an account takes you
-to its edit form. The selected filter stays in place across pages and edits.
+**Users** lists enabled accounts. **You** marks the current account. The
+**Access** column shows the enrolled email address or, for accounts without
+email sign-in, whether an SSH key or API token is available. Use **Show
+disabled users** below the list to include disabled accounts. The selection
+persists across pages and edits. Choose **Hide disabled users** to return to
+the default list.
+
+Select a name to edit an account, or **SSH keys** on its row to manage that
+user's keys. All signed-in users can open **My SSH keys** beside **Sign out**
+in the sidebar or mobile menu.
+
+**New user** opens a separate form. **Send invitation email** is off by
+default. If selected, the new user receives a link to the configured sign-in
+page, where they can request a fresh 10-minute code. The invitation itself
+contains no credentials. Creating a user grants no repository membership.
+For an existing account, edit its email address instead of creating a duplicate.
+
+The Users page reports whether the mail server accepted the invitation.
+If delivery fails, the mail service is busy or the response times out, the
+account still exists. The user can visit the sign-in page directly. Editing
+an account or submitting a duplicate email sends no invitation.
 
 The Repositories page defaults to **Active**, with explicit Archived and Deleted
 filters and no All option. Provisioning/error remain internal operational states;
@@ -213,9 +227,11 @@ silently recreated account is available.
 - Known accounts receive at most six code deliveries/hour, with thirty submitted
   guesses/hour per identity and a service-wide 300 request/hour bound. Account
   throttling and unknown/disabled addresses return the same generic response.
-- SMTP is queued outside the policy mutex, with four delivery workers. Delivery
-  failure leaves the code unusable and does not expose provider diagnostics to
-  the browser. Inspect private service logs/configuration if codes do not arrive.
+- Up to four workers send email outside the policy mutex. Invitations can use
+  at most three, leaving capacity for sign-in codes. An undelivered code is
+  unusable. If an invitation fails, the account stays active and the admin
+  sees a notice. The browser never shows mail provider diagnostics. Check the
+  private service logs and configuration if email does not arrive.
 - Only hashes of challenge handles, codes and browser session secrets are stored.
   A code hash includes the browser's random secret handle, which is not retained
   in plaintext in the database. No code or session secret appears in URLs, audit,

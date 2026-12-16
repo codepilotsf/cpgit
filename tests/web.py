@@ -2,6 +2,8 @@
 """Disposable browser/SMTP/daemon integration; no external mail, TLS or target host."""
 import argparse
 import base64
+import email
+from email import policy
 import fcntl
 import hashlib
 import http.client
@@ -51,14 +53,23 @@ class SMTP(socketserver.ThreadingTCPServer):
                 while line:=self.rfile.readline():
                     text=line.decode(errors='replace').strip()
                     if text.upper().startswith(('EHLO','HELO')): reply('250 localhost')
-                    elif text.upper().startswith('RCPT TO:'): recipient=text.split(':',1)[1].strip().strip('<>'); reply('250 OK')
+                    elif text.upper().startswith('RCPT TO:'):
+                        recipient=text.split(':',1)[1].strip().strip('<>')
+                        with self.server.lock: fail=self.server.fail_all
+                        reply('550 rejected' if fail else '250 OK')
                     elif text.upper()=='DATA':
+                        with self.server.lock: fail=self.server.fail_all
+                        if fail:
+                            reply('550 rejected'); continue
                         reply('354 Send data')
                         data=[]
                         while line:=self.rfile.readline():
                             if line in (b'.\r\n',b'.\n'): break
                             data.append(line)
-                        code=re.search(r'code is (\d{8})',b''.join(data).decode(errors='replace'))
+                        raw=b''.join(data).decode(errors='replace')
+                        with self.server.lock:
+                            self.server.messages.append({'recipient':recipient,'data':raw})
+                        code=re.search(r'code is (\d{8})',raw)
                         if code:
                             with self.server.lock:
                                 self.server.codes[recipient]=code.group(1)
@@ -67,7 +78,7 @@ class SMTP(socketserver.ThreadingTCPServer):
                         reply('250 queued')
                     elif text.upper()=='QUIT': reply('221 Bye'); break
                     else: reply('250 OK')
-        super().__init__(('127.0.0.1',0),Handler); self.codes={}; self.lock=threading.Lock()
+        super().__init__(('127.0.0.1',0),Handler); self.codes={}; self.messages=[]; self.fail_all=False; self.lock=threading.Lock()
         threading.Thread(target=self.serve_forever,daemon=True).start()
     def code(self,email):
         for _ in range(100):
@@ -77,6 +88,14 @@ class SMTP(socketserver.ThreadingTCPServer):
         raise AssertionError('disposable SMTP did not receive a code')
     def clear(self,email):
         with self.lock:self.codes.pop(email,None)
+    def messages_for(self,email):
+        with self.lock:return [m['data'] for m in self.messages if m['recipient']==email]
+    def wait_messages(self,email,count=1):
+        for _ in range(200):
+            found=self.messages_for(email)
+            if len(found)>=count:return found
+            time.sleep(.03)
+        raise AssertionError('disposable SMTP did not receive the expected message')
 
 
 class Browser:
@@ -154,13 +173,65 @@ def fixture(root,preview=False):
         malicious=s.provision('<script>alert(1)</script>',clone_name='escaped-name')
         html=owner.page('/repositories');assert '&lt;script&gt;alert(1)&lt;/script&gt;' in html and '<script>alert(1)</script>' not in html
         # Accounts are enrolled on service identities; users have no implicit grants.
-        owner.submit(owner.page('/users'),'create_user',display_name='Regular member',email='member@example.com')
+        owner_info=s.request('GET','/v1/me');owner_id=owner_info['id'];owner_name=owner_info['display_name']
+        users_page=owner.page('/users')
+        assert 'href="/users/new"' in users_page and '>New user</a>' in users_page and 'value="create_user"' not in users_page
+        new_user_page=owner.page('/users/new')
+        assert '<h1>New user</h1>' in new_user_page and 'value="create_user"' in new_user_page and 'href="/users">Cancel</a>' in new_user_page
+        assert '<input type="checkbox" name="invite">Send invitation email' in new_user_page
+        head,_=owner.submit(new_user_page,'create_user',display_name='Regular member',email='member@example.com')
+        assert head['location']=='/users?notice=created' and 'User created.' in owner.page(head['location'])
+        assert smtp.messages_for('member@example.com')==[]
         member=next(u['id'] for u in s.request('GET','/v1/users')['items'] if u['display_name']=='Regular member')
+        # Checked invitation email is multipart, carries only the configured /login link,
+        # and the invited account can still complete the normal fresh-code sign-in.
+        head,_=owner.submit(owner.page('/users/new'),'create_user',display_name='Invited member',email='Invited@Example.com',invite='on')
+        assert head['location']=='/users?notice=invitation_sent'
+        assert 'Invitation email accepted for delivery.' in owner.page(head['location'])
+        invited_raw=smtp.wait_messages('invited@example.com')
+        assert len(invited_raw)==1
+        parsed=email.message_from_string(invited_raw[0],policy=policy.default)
+        assert str(parsed['From'])=='cpgit@example.com' and str(parsed['To'])=='invited@example.com' and str(parsed['Subject'])=="You're invited to cpgit"
+        assert parsed.get_content_type()=='multipart/alternative'
+        parts=list(parsed.iter_parts())
+        assert [part.get_content_type() for part in parts]==['text/plain','text/html']
+        invite_text,invite_html=parts[0].get_content(),parts[1].get_content()
+        assert 'valid for 10 minutes' in invite_text and 'ignore this email' in invite_text
+        assert 'Enter this email address' in invite_html and 'ignore this email' in invite_html
+        invite_links=re.findall(r'https?://[^\s"<]+',invite_text+' '+invite_html)
+        assert invite_links==[owner.origin+'/login']*2,invite_links
+        assert invite_html.count('background-color:#245bd6')==1 and invite_html.count('>Sign in</a>')==1
+        assert '<img' not in invite_html and 'Invited member' not in invited_raw[0] and 'invited@example.com' not in invite_text+invite_html
+        invited_id=next(u['id'] for u in s.request('GET','/v1/users?access=browser')['items'] if u['email']=='invited@example.com')
+        duplicate=Forms(owner.page('/users/new')).find('create_user')
+        owner.request('POST','/actions',{**duplicate['fields'],'display_name':'Duplicate','email':'invited@example.com','invite':'on'},expected=409)
+        assert smtp.messages_for('invited@example.com')==invited_raw
+        invited=Browser(port);invited.login('invited@example.com',smtp)
+        assert 'Studio website' not in invited.page('/repositories') and 'Repositories' in invited.page('/repositories')
+        # Mail failure preserves the new account and redirects to an explicit notice.
+        smtp.fail_all=True
+        try:
+            head,_=owner.submit(owner.page('/users/new'),'create_user',display_name='Invitation failure user',email='failure@example.com',invite='on')
+        finally:
+            smtp.fail_all=False
+        assert head['location']=='/users?notice=invitation_failed'
+        failed_page=owner.page(head['location'])
+        assert 'invitation email could not be sent' in failed_page and 'account is ready' in failed_page
+        failure_notice=re.search(r'<p class="notice warning" role="alert">(.*?)</p>',failed_page)[1]
+        assert all(word not in failure_notice for word in ('550','SMTP','rejected'))
+        assert smtp.messages_for('failure@example.com')==[]
+        failure_id=next(u['id'] for u in s.request('GET','/v1/users?access=browser')['items'] if u['email']=='failure@example.com')
         regular=Browser(port);regular.login('member@example.com',smtp);html=regular.page('/repositories');assert 'Studio website' not in html
+        def nav_html(html,label):
+            match=re.search(r'<nav aria-label="'+label+r'">(.*?)</nav>',html,re.S)
+            assert match,label
+            return match.group(1)
+        assert 'href="/keys"' not in nav_html(html,'Main navigation') and 'href="/keys"' not in nav_html(html,'Mobile navigation')
+        assert html.count('<a href="/keys">My SSH keys</a>')==2
         s.acl(repo,[(member,'reader')]);html=regular.page('/repositories');assert 'Studio website' in html and 'Private ungranted' not in html
         listing=owner.page('/repositories');assert f'href="/browse?id={repo}"' in listing and 'class="repo-details"' in listing and 'href="/repositories?selected=' in listing
         assert 'Manage repository' in owner.page('/repositories?selected='+repo)
-        regular.request('GET','/users',expected=403);regular.request('GET','/users?access=other',expected=403);regular.request('GET','/users?access=disabled',expected=403);regular.request('GET','/status',expected=403);regular.request('GET',f'/repository?id={private}',expected=404)
+        regular.request('GET','/users',expected=403);regular.request('GET','/users?include_disabled=true',expected=403);regular.request('GET','/users/new',expected=403);regular.request('GET','/users?access=other',expected=403);regular.request('GET','/users?access=disabled',expected=403);regular.request('GET','/status',expected=403);regular.request('GET',f'/repository?id={private}',expected=404)
         member_token=s.request('POST','/v1/tokens',{'user_id':member,'scopes':['read']})['token']
         s.api('GET','/v1/users?access=other',token=member_token,expected=403);s.api('GET','/v1/users',token=member_token,expected=403)
         csrf=regular.csrf();regular.request('POST','/actions',{'csrf':csrf,'action':'create_user','display_name':'Escalation','email':'escalation@example.com'},expected=403)
@@ -172,8 +243,14 @@ def fixture(root,preview=False):
         stale=Forms(html).find('update_repository');metadata=s.request('GET','/v1/repositories/'+repo);s.request('PATCH','/v1/repositories/'+repo,{'name':'Studio website updated'},version=metadata['version'])
         regular.request('POST','/actions',{**stale['fields'],'name':'Stale edit','clone_name':'studio-website','default_branch':'main'},expected=412)
         # Personal keys still pass native parsing and retain revoked fingerprints.
-        key_path=root/'browser-key';run(['ssh-keygen','-q','-t','ed25519','-N','','-f',key_path]);regular.submit(regular.page('/keys'),'add_key',label='Browser test',public_key=key_path.with_suffix('.pub').read_text().strip())
-        key=s.request('GET',f'/v1/users/{member}/keys')['items'][0]['id'];regular.submit(regular.page(f'/confirm?action=revoke_key&key={key}&user={member}'),'revoke_key');assert 'revoked' in regular.page('/keys')
+        regular_keys=regular.page('/keys')
+        assert '<h1>SSH keys</h1>' in regular_keys and owner_name not in regular_keys
+        assert f'<input type="hidden" name="user" value="{member}">' in regular_keys
+        assert '<h1>SSH keys</h1>' in regular.page(f'/keys?user={owner_id}') and owner_name not in regular.page(f'/keys?user={owner_id}')
+        key_path=root/'browser-key';run(['ssh-keygen','-q','-t','ed25519','-N','','-f',key_path]);regular.submit(regular_keys,'add_key',label='Browser test',public_key=key_path.with_suffix('.pub').read_text().strip())
+        key=s.request('GET',f'/v1/users/{member}/keys')['items'][0]['id']
+        assert f'href="/confirm?action=revoke_key&amp;key={key}&amp;user={member}"' in regular.page('/keys')
+        regular.submit(regular.page(f'/confirm?action=revoke_key&key={key}&user={member}'),'revoke_key');assert 'revoked' in regular.page('/keys')
         # Real native Git input goes through bounded upload chunks and the existing import job.
         source=root/'source';run(['git','init','-b','main',source])
         (source/'README.md').write_text('# Browser fixture\n\n**Read only**\n\n<script>window.pwned=1</script><img src=x onerror="window.pwned=2"><iframe srcdoc=x></iframe>\n\n[bad](javascript:alert(1))\n[external](https://example.com/docs)\n[plain](http://example.com/plain)\n[protocol](//example.com/track)\n![pixel](https://example.com/pixel.png)\n\n[nested target](d%C3%ADr/%E6%97%A5%E6%9C%AC%E8%AA%9E%20%26%20%25%3F%23%2B.txt)\n[escape](../outside.txt)\n')
@@ -359,6 +436,15 @@ def fixture(root,preview=False):
         detail_bridge=bridge('/browse',{'session':session,'repository':imported,'revision':change},200)['detail']
         assert detail_bridge['id']==change and detail_bridge['unavailable'] is False and len(detail_bridge['files'])==3
         bridge('/request',{'session':session,'method':'GET','path':f'/v1/users/{s.operator}/keys'},404)
+        # The dedicated invitation RPC remains service-admin and CSRF validated,
+        # and validates the configured origin daemon-side.
+        regular_csrf=regular.csrf()
+        bridge('/admin/create_user',{'session':session,'csrf':regular_csrf,'display_name':'Denied invite','email':'denied-invite@example.com','invite':True,'public_origin':owner.origin},403)
+        admin_session=next(v for k,v in owner.cookies.items() if k.endswith('-session'))
+        bridge('/admin/create_user',{'session':admin_session,'csrf':'wrong','display_name':'Denied invite','email':'denied-invite@example.com','invite':True,'public_origin':owner.origin},403)
+        bridge('/admin/create_user',{'session':admin_session,'csrf':owner.csrf(),'display_name':'Bad origin','email':'bad-origin@example.com','invite':True,'public_origin':'http://example.com'},422)
+        assert smtp.messages_for('denied-invite@example.com')==[] and smtp.messages_for('bad-origin@example.com')==[]
+        assert all(u['email'] not in ('denied-invite@example.com','bad-origin@example.com') for u in s.request('GET','/v1/users?access=browser')['items'])
         s.acl(imported,[])
         regular.request('GET','/browse?id='+imported,expected=404)
         regular.request('GET',f'/browse?id={imported}&history=true',expected=404)
@@ -413,11 +499,10 @@ def fixture(root,preview=False):
         # moving repository identity, SSH keys, memberships, or API credentials.
         user=next(u for u in s.request('GET','/v1/users')['items'] if u['id']==member);s.request('PATCH','/v1/users/'+member,{'email':'changed@example.com'},version=user['version']);regular.request('GET','/keys',expected=303)
         regular.login('changed@example.com',smtp);user=next(u for u in s.request('GET','/v1/users')['items'] if u['id']==member);s.request('PATCH','/v1/users/'+member,{'enabled':False},version=user['version']);regular.request('GET','/repositories',expected=303)
-        # Users directory: default browser sign-ins, other access and disabled categories.
+        # Users directory: one combined enabled list, with an optional disabled toggle.
         def user_row(html,name):
             rows=[part.split('</tr>',1)[0] for part in html.split('<tr>')[1:]]
             return next(part for part in rows if f'>{name}</a>' in part)
-        owner_id=s.request('GET','/v1/me')['id'];owner_name=s.request('GET','/v1/me')['display_name']
         other_key,_,other_key_path=s.identity('Other SSH key')
         other_public_key=other_key_path.with_suffix('.pub').read_text().strip()
         other_token=s.request('POST','/v1/users',{'display_name':'Other API token'})['id']
@@ -429,71 +514,106 @@ def fixture(root,preview=False):
         disabled_plain=s.request('POST','/v1/users',{'display_name':'Disabled unconfigured'})['id']
         s.request('PATCH','/v1/users/'+disabled_plain,{'enabled':False},version=1)
         default_html=owner.page('/users')
-        assert '<a class="button" href="/users?access=browser" aria-current="page">Browser sign-ins (1)</a>' in default_html
-        assert 'Other access (4)' in default_html and 'Disabled (2)' in default_html
+        assert '<h1>Users</h1>' in default_html and '<th>Access</th>' in default_html and 'Available access' not in default_html
+        assert 'Browser sign-ins' not in default_html and 'Other access' not in default_html and 'Disabled (' not in default_html
+        assert '<a href="/users?include_disabled=true">Show disabled users</a>' in default_html and 'Hide disabled users' not in default_html
         assert '<span class="badge">You</span>' in user_row(default_html,owner_name)
-        assert 'Regular member' not in default_html and 'Other SSH key' not in default_html and 'Disabled unconfigured' not in default_html
-        other_html=owner.page('/users?access=other')
-        assert '<a class="button" href="/users?access=other" aria-current="page">Other access (4)</a>' in other_html and 'Available access' in other_html
-        assert '<td>SSH key</td>' in user_row(other_html,'Other SSH key') and '<td>API token</td>' not in user_row(other_html,'Other SSH key')
-        assert '<td>API token</td>' in user_row(other_html,'Other API token') and '<td>SSH key</td>' not in user_row(other_html,'Other API token')
-        assert '<td>No credentials</td>' in user_row(other_html,'Other unconfigured')
-        assert '<td>No credentials</td>' in user_row(other_html,'Other revoked token')
-        assert other_token_secret not in other_html and other_public_key not in other_html
-        disabled_html=owner.page('/users?access=disabled')
-        assert '<a class="button" href="/users?access=disabled" aria-current="page">Disabled (2)</a>' in disabled_html
+        assert '<td>owner@example.com</td>' in user_row(default_html,owner_name)
+        assert 'Regular member' not in default_html and 'Disabled unconfigured' not in default_html
+        assert 'Other SSH key' in default_html and 'Other API token' in default_html and 'Other revoked token' in default_html and 'Other unconfigured' in default_html
+        assert '<td>SSH key</td>' in user_row(default_html,'Other SSH key') and '<td>API token</td>' not in user_row(default_html,'Other SSH key')
+        assert '<td>API token</td>' in user_row(default_html,'Other API token') and '<td>SSH key</td>' not in user_row(default_html,'Other API token')
+        assert '<td>No credentials</td>' in user_row(default_html,'Other unconfigured')
+        assert '<td>No credentials</td>' in user_row(default_html,'Other revoked token')
+        assert other_token_secret not in default_html and other_public_key not in default_html
+        assert f'href="/users?id={owner_id}#edit-user"' in default_html
+        disabled_html=owner.page('/users?include_disabled=true')
+        assert '<a href="/users">Hide disabled users</a>' in disabled_html and 'Show disabled users' not in disabled_html
         assert 'Regular member' in disabled_html and 'changed@example.com' in disabled_html and 'Disabled unconfigured' in disabled_html and 'Not enrolled' in disabled_html
-        assert '<span class="badge">You</span>' not in disabled_html and f'href="/users?access=disabled&amp;id={member}#edit-user"' in disabled_html
-        unknown_html=owner.page('/users?access=unknown')
-        assert 'Browser sign-ins (1)' in unknown_html and '<span class="badge">You</span>' in user_row(unknown_html,owner_name)
-        empty_html=owner.page('/users?access=disabled&after=zzzz')
-        assert 'No disabled accounts' in empty_html and '<a class="button" href="/users?access=disabled" aria-current="page">Disabled (2)</a>' in empty_html
-        edit_html=owner.page(f'/users?access=disabled&id={member}')
-        assert 'name="access" value="disabled"' in edit_html
+        assert '<span class="badge">You</span>' in user_row(disabled_html,owner_name)
+        assert f'href="/users?include_disabled=true&amp;id={owner_id}#edit-user"' in disabled_html
+        assert f'href="/users?include_disabled=true&amp;id={member}#edit-user"' in disabled_html
+        admin_keys=owner.page('/keys?user='+other_key)
+        assert '<h1>SSH keys for Other SSH key</h1>' in admin_keys and 'href="/users">Back to Users</a>' in admin_keys
+        assert 'aria-current="page">Users</a>' in admin_keys and 'Other SSH key' in admin_keys
+        assert f'<input type="hidden" name="user" value="{other_key}">' in admin_keys
+        assert 'href="/keys"' not in nav_html(admin_keys,'Main navigation') and 'href="/keys"' not in nav_html(admin_keys,'Mobile navigation')
+        assert admin_keys.count('<a href="/keys">My SSH keys</a>')==2
+        empty_html=owner.page('/users?include_disabled=true&after=zzzz')
+        assert 'No accounts on this page' in empty_html and '<a href="/users">Hide disabled users</a>' in empty_html
+        default_edit=owner.page(f'/users?id={member}')
+        assert 'name="include_disabled"' not in default_edit
+        head,_=owner.submit(default_edit,'update_user',display_name='Regular member')
+        assert head['location']=='/users'
+        edit_html=owner.page(f'/users?include_disabled=true&id={member}')
+        assert 'name="include_disabled" value="true"' in edit_html
         head,_=owner.submit(edit_html,'update_user',display_name='Regular member edited')
-        assert head['location']=='/users?access=disabled'
-        assert 'Regular member edited' in owner.page('/users?access=disabled')
+        assert head['location']=='/users?include_disabled=true'
+        assert 'Regular member edited' in owner.page('/users?include_disabled=true')
         bulk_ids=[s.request('POST','/v1/users',{'display_name':f'Directory extra {n:03}'})['id'] for n in range(102)]
         expected_other={other_key,other_token,other_revoked,other_none,*bulk_ids}
-        expected_all={owner_id,member,disabled_plain,*expected_other}
+        expected_enabled={owner_id,invited_id,failure_id,*expected_other}
+        expected_all={owner_id,member,disabled_plain,invited_id,failure_id,*expected_other}
         first_other=s.request('GET','/v1/users?access=other')
         assert len(first_other['items'])==100 and first_other['next_after']
-        assert first_other['counts']=={'browser':1,'other':106,'disabled':2}
+        assert first_other['counts']=={'browser':3,'other':106,'disabled':2}
         second_other=s.request('GET','/v1/users?access=other&after='+first_other['next_after'])
         assert len(second_other['items'])==6 and second_other['next_after'] is None
         other_rows=first_other['items']+second_other['items']
         assert {u['id'] for u in other_rows}==expected_other and len(other_rows)==len(expected_other)
         assert all(u['enabled'] and u['email'] is None and isinstance(u['has_ssh_key'],bool) and isinstance(u['has_api_token'],bool) for u in other_rows)
         browser_api=s.request('GET','/v1/users?access=browser')
-        assert [u['id'] for u in browser_api['items']]==[owner_id] and browser_api['items'][0]['email']=='owner@example.com'
+        assert {u['id'] for u in browser_api['items']}=={owner_id,invited_id,failure_id}
+        assert {u['email'] for u in browser_api['items']}=={'owner@example.com','invited@example.com','failure@example.com'}
         disabled_api=s.request('GET','/v1/users?access=disabled')['items']
         assert {u['id']:u for u in disabled_api}[member]['email']=='changed@example.com'
         assert {u['id']:u for u in disabled_api}[disabled_plain]['email'] is None
         assert {u['id'] for u in disabled_api}=={member,disabled_plain}
-        all_users=[];after=''
+        first_enabled=s.request('GET','/v1/users?access=enabled')
+        assert len(first_enabled['items'])==100 and first_enabled['next_after']
+        assert first_enabled['counts']=={'browser':3,'other':106,'disabled':2}
+        second_enabled=s.request('GET','/v1/users?access=enabled&after='+first_enabled['next_after'])
+        enabled_rows=first_enabled['items']+second_enabled['items']
+        assert {u['id'] for u in enabled_rows}==expected_enabled and len(enabled_rows)==len(expected_enabled)
+        assert second_enabled['next_after'] is None and all(u['enabled'] for u in enabled_rows)
+        expected_enabled_ids={u['id'] for u in enabled_rows}
+        all_users=[];after='';first_all_after=None
         while True:
             page_data=s.request('GET','/v1/users'+(f'?after={after}' if after else ''))
+            if first_all_after is None:first_all_after=page_data['next_after']
             all_users+=page_data['items']
             if not page_data['next_after']:break
             after=page_data['next_after']
-        assert {u['id'] for u in all_users}==expected_all and len(all_users)==len(expected_all)
+        assert first_all_after and {u['id'] for u in all_users}==expected_all and len(all_users)==len(expected_all)
         assert all({'id','display_name','enabled','service_admin','version','email'} <= set(u) for u in all_users)
         assert other_token_secret not in json.dumps(all_users) and other_public_key not in json.dumps(all_users)
         s.api('GET','/v1/users?access=unknown',expected=422)
         s.api('GET','/v1/users?access=',expected=422)
-        browser_ui=owner.page('/users')
-        assert 'Other access (106)' in browser_ui and '<span class="badge">You</span>' in user_row(browser_ui,owner_name)
-        other_ui=owner.page('/users?access=other')
-        assert f'href="/users?access=other&amp;after={first_other["next_after"]}"' in other_ui and 'Other access (106)' in other_ui
-        other_page2=owner.page('/users?access=other&after='+first_other['next_after'])
-        assert second_other['items'][0]['display_name'] in other_page2 and '<a class="button" href="/users?access=other" aria-current="page">Other access (106)</a>' in other_page2
+        enabled_ui=owner.page('/users')
+        assert '<a href="/users?include_disabled=true">Show disabled users</a>' in enabled_ui
+        assert f'href="/users?after={first_enabled["next_after"]}"' in enabled_ui
+        assert f'include_disabled=true&amp;after={first_enabled["next_after"]}' not in enabled_ui
+        assert 'Browser sign-ins' not in enabled_ui and 'Disabled (' not in enabled_ui
+        enabled_ui2=owner.page('/users?after='+first_enabled['next_after'])
+        assert second_enabled['items'][0]['display_name'] in enabled_ui2
+        enabled_ui_combined=enabled_ui+enabled_ui2
+        assert 'Regular member edited' not in enabled_ui_combined and 'Disabled unconfigured' not in enabled_ui_combined
+        assert enabled_ui_combined.count('class="badge ">enabled</span>')>=len(expected_enabled_ids)
+        include_ui=owner.page('/users?include_disabled=true')
+        assert '<a href="/users">Hide disabled users</a>' in include_ui
+        assert f'href="/users?include_disabled=true&amp;after={first_all_after}"' in include_ui
+        include_ui2=owner.page('/users?include_disabled=true&after='+first_all_after)
+        include_ui_combined=include_ui+include_ui2
+        assert 'Regular member edited' in include_ui_combined and 'Disabled unconfigured' in include_ui_combined
+        assert owner_name in include_ui_combined and 'owner@example.com' in include_ui_combined
+        assert '<a href="/users">Hide disabled users</a>' in include_ui2
         # Policy database and SMTP secrets never appear in rendered screens.
         for path in ['/repositories','/users','/keys','/operations','/audit','/storage','/settings']:
             html=owner.page(path);assert s.token not in html and str(root/'data/control') not in html
         logout_cookie='; '.join(k+'='+v for k,v in owner.cookies.items())
         owner.request('POST','/logout',{'csrf':owner.csrf()},expected=303);owner.request('GET','/repositories',expected=303)
         owner.request('GET','/repositories',headers={'Cookie':logout_cookie},expected=303)
-        print('PASS: OTP/session rotation and revocation, CSRF, scoped roles, destructive safeguards, public/private URL import and retry, native bundle import/export, branch-preserving browsing tabs, compact headings/toolbar, folder-first files joined to the latest bar, safe HTTP(S)/relative Markdown links, history/diffs, source/raw/exact copy, Unicode, binary/large files, README sanitization and revoked content access',flush=True)
+        print('PASS: OTP/session rotation and revocation, CSRF, scoped roles, account invitation delivery and failure notice, destructive safeguards, public/private URL import and retry, native bundle import/export, branch-preserving browsing tabs, compact headings/toolbar, folder-first files joined to the latest bar, safe HTTP(S)/relative Markdown links, history/diffs, source/raw/exact copy, Unicode, binary/large files, README sanitization and revoked content access',flush=True)
         if preview:
             # Keep only this task's disposable local fixture alive for visual review.
             (root/'preview.json').write_text(json.dumps({'url':f'http://127.0.0.1:{port}','email':'owner@example.com','root':str(root)}))

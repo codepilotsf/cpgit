@@ -10,9 +10,15 @@ unit additionally makes the Git data tree inaccessible to that process.
 
 Email enrollment binds explicitly to an existing service user. The daemon owns
 OTP hashes, attempt budgets, expiry, email delivery and browser-session hashes.
-SMTP runs outside the policy mutex with bounded workers. Browser sessions are
-separate from API tokens, expire absolutely, and recheck current enabled/version,
-deny and repository policy. User changes invalidate prior sessions and codes.
+SMTP runs outside the policy mutex with bounded workers. Only a service admin
+can request an invitation while creating a user in the browser. The daemon
+checks the session and CSRF token, commits the account and sends the invitation
+to the enrolled email address. The web process supplies its configured public
+origin. The daemon validates its syntax and requires HTTPS except for loopback
+development. The message links to `/login` without a query string, code or
+token. The recipient requests a browser-bound code as usual. Browser sessions are separate from API tokens, expire
+absolutely, and recheck current enabled/version, deny and repository policy. User
+changes invalidate prior sessions and codes.
 The restricted web interface excludes operator-token creation and bridge actor
 impersonation; ordinary management mutations retain their existing transaction,
 version, idempotency and audit checks.

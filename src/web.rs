@@ -22,6 +22,7 @@ use std::{
 use tokio::sync::Semaphore;
 #[path = "web_pages.rs"]
 mod pages;
+pub(crate) use pages::e as escape_html;
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -194,6 +195,20 @@ impl Browser {
         body["session"] = json!(self.session);
         body["csrf"] = json!(web_auth::csrf(&self.session));
         rpc(&self.cfg, path, &body)
+    }
+    pub fn create_user(&self, display_name: &str, email: &str, invite: bool) -> Result<Value> {
+        rpc(
+            &self.cfg,
+            "/admin/create_user",
+            &json!({
+                "session":self.session,
+                "csrf":web_auth::csrf(&self.session),
+                "display_name":display_name,
+                "email":email,
+                "invite":invite,
+                "public_origin":self.cfg.public_origin.as_str(),
+            }),
+        )
     }
 }
 fn rpc(cfg: &WebConfig, path: &str, body: &Value) -> Result<Value> {

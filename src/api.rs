@@ -580,6 +580,7 @@ fn read(core: &mut Core, caller: &Caller, parts: &[&str], query: &str) -> Result
             admin(caller)?;
             let condition = match page(query, "access").as_deref() {
                 None => "",
+                Some("enabled") => " AND u.enabled=1",
                 Some("browser") => " AND u.enabled=1 AND a.user_id IS NOT NULL",
                 Some("other") => " AND u.enabled=1 AND a.user_id IS NULL",
                 Some("disabled") => " AND u.enabled=0",
