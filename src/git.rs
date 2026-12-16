@@ -88,6 +88,23 @@ pub fn command(cfg: &Config) -> Command {
     }
     cmd
 }
+/// Bound native Git memory for untrusted repository browsing and comparisons.
+/// A small patch can still require expanding large objects to compute it.
+pub(crate) fn limit_analysis_memory(cmd: &mut Command) {
+    unsafe {
+        cmd.pre_exec(|| {
+            let limit = libc::rlimit {
+                rlim_cur: 512 << 20,
+                rlim_max: 512 << 20,
+            };
+            if libc::setrlimit(libc::RLIMIT_AS, &limit) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+}
+
 pub fn limits(cmd: &mut Command, seconds: u64) {
     cmd.process_group(0);
     // Children run native Git only; cap process resources in addition to deployment cgroups.

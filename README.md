@@ -15,7 +15,8 @@ server, and no password database.
 - **Private Git over SSH:** personal Ed25519 or RSA (>= 3072-bit) keys, strict
   forced-command dispatch, and stable human-readable clone URLs.
 - **Browser management console:** email one-time code sign-in (no passwords),
-  repository creation, read-only file/README/commit browsing, user/key
+  repository creation, [read-only browsing](docs/status-and-browsing.md) with
+  rendered READMEs, file previews, commit history and per-file diffs, user/key
   management, and operational Status/Storage views.
 - **Simple per-repository roles:** Reader, Writer, and Repository Admin, plus
   Service Admin for server-wide settings and quotas.

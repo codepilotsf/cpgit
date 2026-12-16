@@ -357,20 +357,28 @@ fn repositories(b: &Browser, p: &Params) -> Result<String> {
     } else {
         body += "<div class=\"split\"><div><div class=\"table-scroll\"><table><thead><tr><th>Repository</th><th>State</th><th>Your role</th><th>Storage</th></tr></thead><tbody>";
         for repo in filtered {
+            let id = s(repo, "id");
+            let state = s(repo, "state");
+            let direct = if ["active", "archived"].contains(&state) {
+                format!("/browse?id={}", q(id))
+            } else {
+                format!("/repository?id={}", q(id))
+            };
             body += &format!(
-                "<tr class=\"{}\"><td><a class=\"repo\" href=\"/repositories?selected={}&amp;after={}&amp;search={}&amp;state={}\">{}</a><small>{}.git</small></td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                "<tr class=\"{}\"><td><a class=\"repo\" href=\"{}\">{}</a><small>{}.git</small><a class=\"repo-details\" href=\"/repositories?selected={}&amp;after={}&amp;search={}&amp;state={}\">Details</a></td><td>{}</td><td>{}</td><td>{}</td></tr>",
                 if selected.is_some_and(|s| s["id"] == repo["id"]) {
                     "selected"
                 } else {
                     ""
                 },
-                q(s(repo, "id")),
+                e(&direct),
+                e(s(repo, "name")),
+                e(s(repo, "clone_name")),
+                q(id),
                 q(param(p, "after")),
                 q(search),
                 q(state),
-                e(s(repo, "name")),
-                e(s(repo, "clone_name")),
-                badge(s(repo, "state")),
+                badge(state),
                 e(&s(repo, "role").replace('_', " ")),
                 bytes(&repo["measured_bytes"])
             );
@@ -383,7 +391,7 @@ fn repositories(b: &Browser, p: &Params) -> Result<String> {
         );
         body += "</div>";
         if let Some(repo) = selected {
-            body += &summary(repo, true)
+            body += &summary(repo)
         }
         body += "</div>";
     }
@@ -397,9 +405,75 @@ fn repositories(b: &Browser, p: &Params) -> Result<String> {
     body += "</div>";
     Ok(shell(b, "Repositories", "/repositories", &body))
 }
-fn summary(repo: &Value, show_link: bool) -> String {
+fn repo_tab(href: &str, label: &str, current: bool) -> String {
     format!(
-        "<aside class=\"panel\" id=\"repository-summary\"><h2>{}</h2>{}<dl class=\"details\"><dt>Your access</dt><dd>{}</dd><dt>Default branch</dt><dd>{}</dd><dt>Storage used</dt><dd>{}</dd><dt>Quota</dt><dd>{}</dd></dl><span class=\"help\">SSH clone URL</span><code class=\"clone\" id=\"clone-url\">{}</code><button data-copy type=\"button\">Copy URL</button>{}<p class=\"help\">{}</p></aside>",
+        "<a href=\"{}\" {}>{}</a>",
+        e(href),
+        if current { "aria-current=\"page\"" } else { "" },
+        e(label)
+    )
+}
+fn repo_tabs(id: &str, state: &str, active: &str, branch: &str) -> String {
+    let mut links = String::new();
+    let branch_param = if branch.is_empty() {
+        String::new()
+    } else {
+        format!("&branch={}", q(branch))
+    };
+    if ["active", "archived"].contains(&state) {
+        links += &repo_tab(
+            &format!("/browse?id={id}{branch_param}"),
+            "Code",
+            active == "code",
+        );
+        links += &repo_tab(
+            &format!("/browse?id={id}&history=true{branch_param}"),
+            "Commits",
+            active == "commits",
+        );
+    }
+    links += &repo_tab(
+        &format!("/repository?id={id}{branch_param}"),
+        "Settings",
+        active == "settings",
+    );
+    format!("<nav class=\"repo-tabs\" aria-label=\"Repository sections\">{links}</nav>")
+}
+fn repo_meta(repo: &Value) -> String {
+    format!(
+        "<span class=\"repo-meta\">{}<span>Your access: <strong>{}</strong></span></span>",
+        badge(s(repo, "state")),
+        e(&s(repo, "role").replace('_', " "))
+    )
+}
+fn repo_heading(name: &str, repo: &Value, actions: &str) -> String {
+    format!(
+        "<div class=\"heading repo-heading\"><div class=\"repo-heading-main\"><h1>{}</h1>{}</div><div class=\"actions\">{actions}</div></div>",
+        e(name),
+        repo_meta(repo)
+    )
+}
+fn repo_help(repo: &Value) -> &'static str {
+    if repo["barrier"].is_string() {
+        "An operation is restricting Git access. Check its progress before making another change."
+    } else if s(repo, "state") == "archived" {
+        "Archived repositories allow reads and block writes."
+    } else if s(repo, "state") == "deleted" {
+        "Deleted repositories block Git access and retain their data."
+    } else {
+        "Git access follows current keys and permissions."
+    }
+}
+fn summary(repo: &Value) -> String {
+    let id = s(repo, "id");
+    let direct = if ["active", "archived"].contains(&s(repo, "state")) {
+        format!("/browse?id={}", q(id))
+    } else {
+        format!("/repository?id={}", q(id))
+    };
+    format!(
+        "<aside class=\"panel\" id=\"repository-summary\"><h2><a class=\"summary-name\" href=\"{}\">{}</a></h2>{}<dl class=\"details\"><dt>Your access</dt><dd>{}</dd><dt>Default branch</dt><dd>{}</dd><dt>Storage used</dt><dd>{}</dd><dt>Quota</dt><dd>{}</dd></dl><span class=\"help\">SSH clone URL</span><code class=\"clone\" id=\"clone-url\">{}</code><button data-copy type=\"button\">Copy URL</button>{}<p class=\"help\">{}</p></aside>",
+        e(&direct),
         e(s(repo, "name")),
         badge(s(repo, "state")),
         e(&s(repo, "role").replace('_', " ")),
@@ -407,28 +481,25 @@ fn summary(repo: &Value, show_link: bool) -> String {
         bytes(&repo["measured_bytes"]),
         bytes(&repo["quota_bytes"]),
         e(s(repo, "ssh_url")),
-        if show_link {
-            link(
-                &format!("/repository?id={}", q(s(repo, "id"))),
-                if repo["can_manage"] == true {
-                    "Manage repository"
-                } else {
-                    "Repository details"
-                },
-                "",
-            )
-        } else {
-            String::new()
-        },
-        if repo["barrier"].is_string() {
-            "An operation is restricting Git access. Check its progress before making another change."
-        } else if s(repo, "state") == "archived" {
-            "Archived repositories allow reads and block writes."
-        } else if s(repo, "state") == "deleted" {
-            "Deleted repositories block Git access and retain their data."
-        } else {
-            "Git access follows current keys and permissions."
-        }
+        link(
+            &format!("/repository?id={}", q(s(repo, "id"))),
+            if repo["can_manage"] == true {
+                "Manage repository"
+            } else {
+                "Repository details"
+            },
+            "",
+        ),
+        repo_help(repo)
+    )
+}
+fn repository_details(repo: &Value) -> String {
+    format!(
+        "<aside class=\"panel\" id=\"repository-summary\"><dl class=\"details\"><dt>Default branch</dt><dd>{}</dd><dt>Storage used</dt><dd>{}</dd><dt>Quota</dt><dd>{}</dd></dl><p class=\"help\">{}</p></aside>",
+        e(s(repo, "default_branch")),
+        bytes(&repo["measured_bytes"]),
+        bytes(&repo["quota_bytes"]),
+        repo_help(repo)
     )
 }
 fn new_repository(b: &Browser) -> Result<String> {
@@ -566,15 +637,13 @@ fn repository(b: &Browser, p: &Params) -> Result<String> {
     let id = uid(p, "id")?;
     let repo = b.get(&format!("/v1/repositories/{id}"))?;
     let manage = repo["can_manage"] == true;
-    let mut body = heading(
+    let mut body = repo_heading(
         s(&repo, "name"),
-        "Repository settings, access and lifecycle.",
+        &repo,
         &link("/repositories", "All repositories", ""),
     );
-    body += &summary(&repo, false);
-    if ["active", "archived"].contains(&s(&repo, "state")) {
-        body += &link(&format!("/browse?id={id}"), "Browse files and commits", "");
-    }
+    body += &repo_tabs(&id, s(&repo, "state"), "settings", param(p, "branch"));
+    body += &repository_details(&repo);
     if !manage {
         return Ok(shell(b, s(&repo, "name"), "/repositories", &body));
     }
@@ -1310,24 +1379,648 @@ pub fn action(b: &Browser, p: &Params) -> Result<String> {
     Ok(destination)
 }
 
+const KEYWORDS: &[&str] = &[
+    "Self",
+    "as",
+    "async",
+    "await",
+    "auto",
+    "bool",
+    "break",
+    "case",
+    "catch",
+    "chan",
+    "char",
+    "class",
+    "const",
+    "continue",
+    "crate",
+    "defer",
+    "def",
+    "default",
+    "do",
+    "done",
+    "double",
+    "elif",
+    "else",
+    "enum",
+    "esac",
+    "except",
+    "export",
+    "extern",
+    "false",
+    "fi",
+    "final",
+    "finally",
+    "float",
+    "fn",
+    "for",
+    "from",
+    "func",
+    "function",
+    "go",
+    "if",
+    "impl",
+    "import",
+    "in",
+    "include",
+    "int",
+    "interface",
+    "is",
+    "lambda",
+    "let",
+    "local",
+    "long",
+    "loop",
+    "map",
+    "match",
+    "mod",
+    "move",
+    "mut",
+    "namespace",
+    "new",
+    "none",
+    "not",
+    "null",
+    "nullptr",
+    "or",
+    "override",
+    "package",
+    "pass",
+    "private",
+    "protected",
+    "pub",
+    "public",
+    "raise",
+    "range",
+    "readonly",
+    "ref",
+    "return",
+    "select",
+    "self",
+    "set",
+    "short",
+    "signed",
+    "sizeof",
+    "static",
+    "string",
+    "struct",
+    "super",
+    "switch",
+    "template",
+    "then",
+    "this",
+    "throw",
+    "trait",
+    "true",
+    "try",
+    "type",
+    "typename",
+    "undefined",
+    "union",
+    "unset",
+    "unsigned",
+    "use",
+    "using",
+    "var",
+    "virtual",
+    "void",
+    "volatile",
+    "where",
+    "while",
+    "with",
+    "yield",
+    "False",
+    "None",
+    "True",
+];
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CommentStyle {
+    Slash,
+    Hash,
+    Plain,
+}
+#[derive(Default)]
+struct HighlightState {
+    in_block_comment: bool,
+}
+fn comment_style(path: &str) -> CommentStyle {
+    let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+    let extension = name.rsplit_once('.').map(|(_, ext)| ext).unwrap_or("");
+    if matches!(
+        extension,
+        "rs" | "c"
+            | "h"
+            | "cc"
+            | "cpp"
+            | "cxx"
+            | "hpp"
+            | "hh"
+            | "js"
+            | "mjs"
+            | "cjs"
+            | "jsx"
+            | "ts"
+            | "tsx"
+            | "css"
+            | "scss"
+            | "less"
+            | "go"
+            | "java"
+            | "kt"
+            | "kts"
+            | "swift"
+            | "php"
+            | "cs"
+            | "scala"
+            | "dart"
+            | "json"
+    ) {
+        CommentStyle::Slash
+    } else if matches!(
+        extension,
+        "py" | "pyi"
+            | "sh"
+            | "bash"
+            | "zsh"
+            | "fish"
+            | "toml"
+            | "yaml"
+            | "yml"
+            | "rb"
+            | "pl"
+            | "pm"
+            | "conf"
+            | "cfg"
+            | "ini"
+            | "tf"
+            | "hcl"
+            | "nix"
+            | "r"
+            | "jl"
+            | "awk"
+            | "sed"
+            | "service"
+            | "socket"
+            | "timer"
+            | "desktop"
+            | "env"
+            | "gitignore"
+    ) || matches!(name.as_str(), "dockerfile" | "makefile")
+    {
+        CommentStyle::Hash
+    } else {
+        CommentStyle::Plain
+    }
+}
+fn push_escaped(out: &mut String, c: char) {
+    match c {
+        '&' => out.push_str("&amp;"),
+        '<' => out.push_str("&lt;"),
+        '>' => out.push_str("&gt;"),
+        '"' => out.push_str("&quot;"),
+        '\'' => out.push_str("&#39;"),
+        _ => out.push(c),
+    }
+}
+fn highlight_line(line: &str, style: CommentStyle, state: &mut HighlightState) -> String {
+    let chars: Vec<char> = line.chars().collect();
+    let length = chars.len();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < length {
+        if state.in_block_comment {
+            let start = i;
+            while i < length {
+                if i + 1 < length && chars[i] == '*' && chars[i + 1] == '/' {
+                    i += 2;
+                    state.in_block_comment = false;
+                    break;
+                }
+                i += 1;
+            }
+            let segment: String = chars[start..i].iter().collect();
+            out.push_str("<span class=\"tok-com\">");
+            out.push_str(&e(&segment));
+            out.push_str("</span>");
+            continue;
+        }
+        if style == CommentStyle::Slash && chars[i] == '/' && i + 1 < length && chars[i + 1] == '/'
+        {
+            let segment: String = chars[i..].iter().collect();
+            out.push_str("<span class=\"tok-com\">");
+            out.push_str(&e(&segment));
+            out.push_str("</span>");
+            break;
+        }
+        if style == CommentStyle::Slash && chars[i] == '/' && i + 1 < length && chars[i + 1] == '*'
+        {
+            let start = i;
+            i += 2;
+            state.in_block_comment = true;
+            while i < length {
+                if i + 1 < length && chars[i] == '*' && chars[i + 1] == '/' {
+                    i += 2;
+                    state.in_block_comment = false;
+                    break;
+                }
+                i += 1;
+            }
+            let segment: String = chars[start..i].iter().collect();
+            out.push_str("<span class=\"tok-com\">");
+            out.push_str(&e(&segment));
+            out.push_str("</span>");
+            continue;
+        }
+        if style == CommentStyle::Hash && chars[i] == '#' {
+            let segment: String = chars[i..].iter().collect();
+            out.push_str("<span class=\"tok-com\">");
+            out.push_str(&e(&segment));
+            out.push_str("</span>");
+            break;
+        }
+        let c = chars[i];
+        if c == '"' || c == '\'' || c == '`' {
+            let quote = c;
+            let start = i;
+            i += 1;
+            while i < length {
+                if chars[i] == '\\' && i + 1 < length {
+                    i += 2;
+                    continue;
+                }
+                let next = chars[i];
+                i += 1;
+                if next == quote {
+                    break;
+                }
+            }
+            let segment: String = chars[start..i].iter().collect();
+            out.push_str("<span class=\"tok-str\">");
+            out.push_str(&e(&segment));
+            out.push_str("</span>");
+            continue;
+        }
+        if c.is_ascii_digit() {
+            let start = i;
+            i += 1;
+            while i < length && (chars[i].is_ascii_alphanumeric() || matches!(chars[i], '.' | '_'))
+            {
+                i += 1;
+            }
+            let segment: String = chars[start..i].iter().collect();
+            out.push_str("<span class=\"tok-num\">");
+            out.push_str(&e(&segment));
+            out.push_str("</span>");
+            continue;
+        }
+        if c.is_alphabetic() || c == '_' {
+            let start = i;
+            i += 1;
+            while i < length && (chars[i].is_alphanumeric() || chars[i] == '_') {
+                i += 1;
+            }
+            let word: String = chars[start..i].iter().collect();
+            if KEYWORDS.contains(&word.as_str()) {
+                out.push_str("<span class=\"tok-kw\">");
+                out.push_str(&e(&word));
+                out.push_str("</span>");
+            } else {
+                out.push_str(&e(&word));
+            }
+            continue;
+        }
+        push_escaped(&mut out, c);
+        i += 1;
+    }
+    out
+}
+fn highlighted_source(text: &str, path: &str) -> String {
+    let style = comment_style(path);
+    let mut state = HighlightState::default();
+    let mut lines = text.split('\n');
+    let count = if text.ends_with('\n') {
+        text.matches('\n').count().max(1)
+    } else {
+        text.matches('\n').count() + 1
+    };
+    let mut html = String::from("<pre class=\"source\" aria-label=\"File source\"><code>");
+    for _ in 0..count {
+        let line = lines.next().unwrap_or("");
+        html.push_str("<span class=\"line\">");
+        if line.is_empty() {
+            html.push_str("&nbsp;");
+        } else {
+            html.push_str(&highlight_line(line, style, &mut state));
+        }
+        html.push_str("</span>");
+    }
+    html.push_str("</code></pre>");
+    html
+}
+fn file_icon(kind: &str) -> String {
+    let (label, paths) = match kind {
+        "tree" => (
+            "Folder",
+            r#"<path d="M1.75 3.5h4l1.5 1.75h7v7.25a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1V3.5Z"/>"#,
+        ),
+        "symlink" => (
+            "Symbolic link",
+            r#"<path d="M4 1.75h5l3 3v9.5H4v-12.5Z"/><path d="M9 1.75v3h3"/><path d="M5.75 10.5h4.5M8.5 8.75 10.25 10.5 8.5 12.25"/>"#,
+        ),
+        "submodule" => (
+            "Submodule",
+            r#"<path d="M1.75 3.5h4l1.5 1.75h7v7.25a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1V3.5Z"/><circle cx="8" cy="9.5" r="1.25"/>"#,
+        ),
+        _ => (
+            "File",
+            r#"<path d="M4 1.75h5l3 3v9.5H4v-12.5Z"/><path d="M9 1.75v3h3"/>"#,
+        ),
+    };
+    format!(
+        "<svg class=\"file-icon\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" role=\"img\" aria-label=\"{label}\">{paths}</svg>"
+    )
+}
+fn is_markdown(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower.ends_with(".md") || lower.ends_with(".markdown")
+}
+fn diff_patch(patch: &str) -> String {
+    let mut html = String::from("<pre class=\"diff\"><code>");
+    let mut in_hunk = false;
+    for line in patch.split_terminator('\n') {
+        // File headers and changed lines can both start with +++ or ---.
+        let class = if line.starts_with("@@") {
+            in_hunk = true;
+            "hunk"
+        } else if !in_hunk || line.starts_with('\\') {
+            "meta"
+        } else if line.starts_with('+') {
+            "add"
+        } else if line.starts_with('-') {
+            "del"
+        } else {
+            "ctx"
+        };
+        html.push_str(&format!(
+            "<span class=\"diff-line {class}\">{}</span>",
+            e(line)
+        ));
+    }
+    html.push_str("</code></pre>");
+    html
+}
+fn clone_url_group(repo: &Value) -> String {
+    format!(
+        "<div class=\"clone-url-group\"><span class=\"help\">SSH clone URL</span><div class=\"clone-control\"><code class=\"clone\" id=\"clone-url\">{}</code><button type=\"button\" data-copy>Copy clone URL</button></div></div>",
+        e(s(repo, "ssh_url"))
+    )
+}
+fn browse_toolbar(
+    id: &str,
+    repo: &Value,
+    data: &Value,
+    branch: &str,
+    history: bool,
+    show_clone: bool,
+) -> String {
+    let branches = data["branches"].as_array().cloned().unwrap_or_default();
+    let mut options = String::new();
+    if !branches.iter().any(|v| v.as_str() == Some(branch)) {
+        options += &format!(
+            "<option value=\"{}\" selected>{}</option>",
+            e(branch),
+            e(branch)
+        );
+    }
+    for name in &branches {
+        let name = name.as_str().unwrap_or("");
+        options += &format!(
+            "<option value=\"{}\" {}>{}</option>",
+            e(name),
+            if name == branch { "selected" } else { "" },
+            e(name)
+        );
+    }
+    let more = data["branches_next_after"].as_str().map(|next| {
+        link(
+            &format!(
+                "/browse?id={id}&branch={}{}&branches_after={}",
+                q(branch),
+                if history { "&history=true" } else { "" },
+                q(next)
+            ),
+            "More branches",
+            "",
+        )
+    });
+    format!(
+        "<div class=\"repo-toolbar\"><div class=\"branch-picker\"><form method=\"get\" action=\"/browse\" class=\"branch-form\">{}{}<label for=\"branch-select\">Branch</label><select id=\"branch-select\" name=\"branch\">{options}</select><button type=\"submit\">Open branch</button></form>{}</div>{}</div>",
+        hidden("id", id),
+        if history {
+            hidden("history", "true")
+        } else {
+            String::new()
+        },
+        more.unwrap_or_default(),
+        if show_clone {
+            clone_url_group(repo)
+        } else {
+            String::new()
+        }
+    )
+}
+fn crumbs(id: &str, branch: &str, path: &str) -> String {
+    if path.is_empty() {
+        return String::new();
+    }
+    let base = format!("/browse?id={id}&branch={}", q(branch));
+    let mut out = format!(
+        "<nav class=\"breadcrumbs\" aria-label=\"Breadcrumb\"><a href=\"{}\">Repository root</a>",
+        e(&base)
+    );
+    let mut prefix = String::new();
+    for component in path.split('/').filter(|component| !component.is_empty()) {
+        if !prefix.is_empty() {
+            prefix.push('/');
+        }
+        prefix.push_str(component);
+        out += &format!(
+            "<span class=\"crumb-sep\" aria-hidden=\"true\">/</span><a href=\"{}\">{}</a>",
+            e(&format!("{base}&path={}", q(&prefix))),
+            e(component)
+        );
+    }
+    out.push_str("</nav>");
+    out
+}
+fn latest_commit(data: &Value, id: &str, branch: &str) -> String {
+    let Some(commit) = data["commits"].as_array().and_then(|list| list.first()) else {
+        return String::new();
+    };
+    let commit_id = s(commit, "id");
+    let href = format!(
+        "/browse?id={id}&branch={}&revision={}",
+        q(branch),
+        q(commit_id)
+    );
+    format!(
+        "<div class=\"commit-bar\"><span class=\"latest-label\">Latest commit</span><a class=\"commit-subject\" href=\"{}\">{}</a><span class=\"commit-meta\">{} · {} · <a class=\"code\" href=\"{}\">{}</a></span></div>",
+        e(&href),
+        e(s(commit, "subject")),
+        e(s(commit, "author")),
+        timestamp(&commit["timestamp"]),
+        e(&href),
+        short(commit_id)
+    )
+}
+fn history_view(data: &Value, id: &str, branch: &str, p: &Params) -> String {
+    let base = format!("/browse?id={id}&branch={}", q(branch));
+    let history_base = format!("{base}&history=true");
+    let page = param(p, "commit_page").parse::<u32>().unwrap_or(0);
+    let mut body = String::new();
+    let commits = data["commits"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    if commits.is_empty() {
+        body += &empty(
+            "No commits on this page",
+            "Choose another branch or return to the newest commits.",
+            &link(&history_base, "Newest commits", ""),
+        );
+    } else {
+        body += "<div class=\"table-scroll\"><table><thead><tr><th>Commit</th><th>Author</th><th>Date (UTC)</th></tr></thead><tbody>";
+        for commit in commits {
+            let commit_id = s(commit, "id");
+            let href = format!("{base}&revision={}", q(commit_id));
+            body += &format!(
+                "<tr><td><a class=\"commit-subject\" href=\"{}\">{}</a><small class=\"code\"><a href=\"{}\">{}</a></small></td><td>{}</td><td>{}</td></tr>",
+                e(&href),
+                e(s(commit, "subject")),
+                e(&href),
+                short(commit_id),
+                e(s(commit, "author")),
+                timestamp(&commit["timestamp"])
+            );
+        }
+        body += "</tbody></table></div>";
+    }
+    let mut actions = String::new();
+    if page > 0 {
+        let href = if page == 1 {
+            history_base.clone()
+        } else {
+            format!("{history_base}&commit_page={}", page - 1)
+        };
+        actions += &link(&href, "Newer commits", "");
+    }
+    if let Some(next) = data["commits_next_page"].as_u64() {
+        actions += &link(
+            &format!("{history_base}&commit_page={next}"),
+            "Older commits",
+            "",
+        );
+    }
+    if !actions.is_empty() {
+        body += &format!(
+            "<nav class=\"pagination\" aria-label=\"Commit pages\"><div class=\"actions\">{actions}</div></nav>"
+        );
+    }
+    body
+}
+fn commit_detail_view(detail: &Value, id: &str, branch: &str) -> String {
+    let history_base = format!("/browse?id={id}&branch={}&history=true", q(branch));
+    let files = detail["files"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let additions: u64 = files
+        .iter()
+        .map(|file| file["additions"].as_u64().unwrap_or(0))
+        .sum();
+    let deletions: u64 = files
+        .iter()
+        .map(|file| file["deletions"].as_u64().unwrap_or(0))
+        .sum();
+    let binary_count = files.iter().filter(|file| file["binary"] == true).count();
+    let mut body = format!(
+        "<nav class=\"breadcrumbs\" aria-label=\"Breadcrumb\"><a href=\"{}\">Commits</a><span class=\"crumb-sep\" aria-hidden=\"true\">/</span><span>Commit</span></nav><section class=\"section commit-detail\"><pre class=\"commit-message\">{}</pre><div class=\"commit-meta-row\"><span>{}</span><span>{}</span><span class=\"code\">{}</span></div>",
+        e(&history_base),
+        e(s(detail, "message")),
+        e(s(detail, "author")),
+        timestamp(&detail["timestamp"]),
+        e(s(detail, "id"))
+    );
+    if detail["unavailable"] == true {
+        body += "<p class=\"notice warning\">Diff unavailable. This change exceeded the browser’s 256 KiB diff limit or could not be parsed. Use an SSH clone to inspect this commit.</p>";
+    } else if files.is_empty() {
+        body += "<div class=\"empty\"><h2>No file changes</h2><p>This commit does not change any files.</p></div>";
+    } else {
+        body += &format!(
+            "<p class=\"commit-totals\">{} file{} changed · <span class=\"diff-add\">+{additions}</span> <span class=\"diff-del\">-{deletions}</span>{}</p>",
+            files.len(),
+            if files.len() == 1 { "" } else { "s" },
+            if binary_count > 0 {
+                format!(" · {binary_count} binary")
+            } else {
+                String::new()
+            }
+        );
+        for (index, file) in files.iter().enumerate() {
+            let binary = file["binary"] == true;
+            let patch = s(file, "patch");
+            let mut stats = format!(
+                "<span class=\"diff-add\">+{}</span> <span class=\"diff-del\">-{}</span>",
+                file["additions"].as_u64().unwrap_or(0),
+                file["deletions"].as_u64().unwrap_or(0)
+            );
+            if binary {
+                stats += " <span class=\"badge\">Binary</span>";
+            }
+            body += &format!(
+                "<details class=\"diff-file\"{}><summary><span class=\"diff-file-head\"><span class=\"diff-name code\">{}</span><span class=\"diff-stats\">{stats}</span></span></summary><div class=\"diff-body\">",
+                if index == 0 { " open" } else { "" },
+                e(s(file, "name"))
+            );
+            if binary {
+                body += "<p class=\"help\">Binary file. Text diff is not shown.</p>";
+            }
+            if patch.is_empty() {
+                if !binary {
+                    body += "<p class=\"help\">No text diff available for this file.</p>";
+                }
+            } else {
+                body += &diff_patch(patch);
+            }
+            body += "</div></details>";
+        }
+    }
+    body += "</section>";
+    body
+}
 fn browse(b: &Browser, p: &Params) -> Result<String> {
     let id = uid(p, "id")?;
     let repo = b.get(&format!("/v1/repositories/{id}"))?;
-    let data = b.browse(json!({"repository":id,"branch":param(p,"branch"),"path":param(p,"path"),"after":param(p,"after"),"branches_after":param(p,"branches_after"),"commit_page":param(p,"commit_page").parse::<u32>().unwrap_or(0)}))?;
+    let commit_page = param(p, "commit_page").parse::<u32>().unwrap_or(0);
+    let revision = param(p, "revision");
+    let raw = matches!(param(p, "raw"), "1" | "true");
+    let history = matches!(param(p, "history"), "1" | "true") || commit_page > 0;
+    let data = b.browse(json!({
+        "repository": id,
+        "branch": param(p, "branch"),
+        "path": param(p, "path"),
+        "after": param(p, "after"),
+        "branches_after": param(p, "branches_after"),
+        "commit_page": commit_page,
+        "revision": revision,
+        "history": history
+    }))?;
     let branch = s(&data, "branch");
     let path = s(&data, "path");
-    let base = format!("/browse?id={id}&branch={}", q(branch));
-    let mut body = heading(
-        s(&repo, "name"),
-        "Read-only files and recent commits.",
-        &link(&format!("/repository?id={id}"), "Repository settings", ""),
-    );
-    body += &format!(
-        "<p>Default branch: <strong>{}</strong></p><code class=\"clone\" id=\"clone-url\">{}</code><button data-copy type=\"button\">Copy URL</button>",
-        e(s(&repo, "default_branch")),
-        e(s(&repo, "ssh_url"))
-    );
+    let detail = !revision.is_empty();
+    let active = if detail || history { "commits" } else { "code" };
+    let mut body = repo_heading(s(&repo, "name"), &repo, "");
+    body += &repo_tabs(&id, s(&repo, "state"), active, branch);
     if data["empty"] == true {
+        body += &format!(
+            "<div class=\"repo-toolbar\">{}</div>",
+            clone_url_group(&repo)
+        );
         body += &empty(
             "No commits yet",
             "Push a branch over SSH to see its files and history here.",
@@ -1335,117 +2028,142 @@ fn browse(b: &Browser, p: &Params) -> Result<String> {
         );
         return Ok(shell(b, s(&repo, "name"), "/repositories", &body));
     }
-    body += &format!(
-        "<form method=\"get\" action=\"/browse\" class=\"filters\">{}<label>Branch <select name=\"branch\">",
-        hidden("id", &id)
-    );
-    let branches = data["branches"].as_array().cloned().unwrap_or_default();
-    if !branches.iter().any(|v| v.as_str() == Some(branch)) {
-        body += &format!(
-            "<option selected value=\"{}\">{}</option>",
-            e(branch),
-            e(branch)
-        );
-    }
-    for name in &branches {
-        let name = name.as_str().unwrap_or("");
-        body += &format!(
-            "<option value=\"{}\" {}>{}</option>",
-            e(name),
-            if name == branch { "selected" } else { "" },
-            e(name)
-        );
-    }
-    body += "</select></label><button type=\"submit\">Open branch</button></form>";
-    if let Some(next) = data["branches_next_after"].as_str() {
-        body += &link(
-            &format!("{base}&branches_after={}", q(next)),
-            "More branches",
-            "",
-        );
-    }
-    body += &format!(
-        "<p class=\"help\">Snapshot {}. A new request follows the branch’s current tip.</p>",
-        short(s(&data, "commit"))
-    );
-    body += &format!(
-        "<nav class=\"actions\" aria-label=\"Repository path\">{}",
-        link(&base, "Repository root", "")
-    );
-    let mut prefix = String::new();
-    for component in path.split('/').filter(|c| !c.is_empty()) {
-        if !prefix.is_empty() {
-            prefix.push('/');
-        }
-        prefix.push_str(component);
-        body += &link(&format!("{base}&path={}", q(&prefix)), component, "");
-    }
-    body += "</nav><section class=\"section\"><h2>Files</h2>";
-    if data["directory_limited"] == true {
-        body += "<p class=\"notice warning\">This directory exceeds the browser’s bounded query limit. Clone over SSH to inspect it.</p>";
-    } else if data["file"].is_object() {
-        body += &file_view(&data["file"], path);
+    let root = !detail && !history && path.is_empty();
+    body += &browse_toolbar(&id, &repo, &data, branch, history || detail, root);
+    if detail {
+        body += &commit_detail_view(&data["detail"], &id, branch);
+    } else if history {
+        body += &history_view(&data, &id, branch, p);
     } else {
-        body += "<div class=\"table-scroll\"><table><thead><tr><th>Name</th><th>Type</th></tr></thead><tbody>";
-        for entry in data["entries"].as_array().into_iter().flatten() {
-            let name = e(s(entry, "name"));
-            let value = if s(entry, "kind") == "submodule" {
-                name
+        let base = format!("/browse?id={id}&branch={}", q(branch));
+        if !path.is_empty() {
+            body += &crumbs(&id, branch, path);
+        }
+        if data["file"].is_object() {
+            let directory = path.rsplit_once('/').map(|(dir, _)| dir).unwrap_or("");
+            body += &file_view(&data["file"], path, &id, branch, directory, raw, None);
+        } else {
+            body += "<div class=\"file-browser\">";
+            body += &latest_commit(&data, &id, branch);
+            if data["directory_limited"] == true {
+                body += "<p class=\"notice warning\">This directory exceeds the browser’s bounded query limit. Clone over SSH to inspect it.</p>";
             } else {
-                format!(
-                    "<a href=\"{}\">{name}</a>",
-                    e(&format!("{base}&path={}", q(s(entry, "path"))))
-                )
-            };
-            body += &format!("<tr><td>{value}</td><td>{}</td></tr>", e(s(entry, "kind")));
+                body += "<div class=\"file-list\"><table><tbody>";
+                for entry in data["entries"].as_array().into_iter().flatten() {
+                    let kind = s(entry, "kind");
+                    let name = e(s(entry, "name"));
+                    let value = if kind == "submodule" {
+                        format!("{name}<span class=\"file-kind\">submodule</span>")
+                    } else {
+                        format!(
+                            "<a href=\"{}\">{name}</a>",
+                            e(&format!("{base}&path={}", q(s(entry, "path"))))
+                        )
+                    };
+                    body += &format!(
+                        "<tr><td><span class=\"file-name\">{}<span>{}</span></span></td></tr>",
+                        file_icon(kind),
+                        value
+                    );
+                }
+                body += "</tbody></table></div>";
+                if !data["next_after"].is_null() {
+                    body += &pagination(
+                        &format!("{base}&path={}", q(path)),
+                        &data,
+                        "Up to 100 entries per page. Folders appear first. Symbolic links open as text; submodules require a clone.",
+                    );
+                }
+                if data["non_utf8_names"] == true {
+                    body += "<p class=\"notice warning\">Some filenames are not UTF-8. Use an SSH clone to inspect them.</p>";
+                }
+            }
+            body += "</div>";
+            if data["readme"].is_object() {
+                let readme = &data["readme"];
+                let readme_name = s(readme, "name");
+                let readme_path = if path.is_empty() {
+                    readme_name.to_owned()
+                } else {
+                    format!("{path}/{readme_name}")
+                };
+                body += &format!(
+                    "<section class=\"section readme\">{}</section>",
+                    file_view(
+                        readme,
+                        &readme_path,
+                        &id,
+                        branch,
+                        path,
+                        false,
+                        Some(readme_name)
+                    )
+                );
+            }
         }
-        body += "</tbody></table></div>";
-        body += &pagination(
-            &format!("{base}&path={}", q(path)),
-            &data,
-            "Up to 100 entries per page. Symbolic links are shown as text; submodules require a clone.",
-        );
-        if data["non_utf8_names"] == true {
-            body += "<p class=\"notice warning\">Some filenames are not UTF-8. Use an SSH clone to inspect them.</p>";
-        }
     }
-    if data["readme"].is_object() {
-        body += &format!(
-            "<section class=\"section\"><h2>{}</h2>{}</section>",
-            e(s(&data["readme"], "name")),
-            file_view(&data["readme"], s(&data["readme"], "name"))
-        );
-    }
-    body += "</section><section class=\"section\"><h2>Recent commits</h2><div class=\"table-scroll\"><table><thead><tr><th>Commit</th><th>Author</th><th>Date</th></tr></thead><tbody>";
-    for commit in data["commits"].as_array().into_iter().flatten() {
-        body += &format!(
-            "<tr><td>{}<small class=\"code\">{}</small></td><td>{}</td><td>{}</td></tr>",
-            e(s(commit, "subject")),
-            short(s(commit, "id")),
-            e(s(commit, "author")),
-            timestamp(&commit["timestamp"])
-        );
-    }
-    body += "</tbody></table></div><div class=\"actions\">";
-    if param(p, "commit_page").parse::<u32>().unwrap_or(0) > 0 {
-        body += &link(&format!("{base}&path={}", q(path)), "Newest commits", "");
-    }
-    if let Some(page) = data["commits_next_page"].as_u64() {
-        body += &link(
-            &format!("{base}&path={}&commit_page={page}", q(path)),
-            "Older commits",
-            "",
-        );
-    }
-    body += "</div></section>";
     Ok(shell(b, s(&repo, "name"), "/repositories", &body))
 }
-fn file_view(file: &Value, path: &str) -> String {
-    match s(file,"kind") {
+fn file_view(
+    file: &Value,
+    path: &str,
+    id: &str,
+    branch: &str,
+    directory: &str,
+    raw: bool,
+    title: Option<&str>,
+) -> String {
+    match s(file, "kind") {
         "text" => {
-            if path.to_ascii_lowercase().ends_with(".md") || path.to_ascii_lowercase().ends_with(".markdown") {
-                format!("<article class=\"markdown\">{}</article>",crate::browse::markdown(s(file,"text")))
-            } else {format!("<pre class=\"pre source\"><code>{}</code></pre>",e(s(file,"text")))}
+            let text = s(file, "text");
+            let markdown = is_markdown(path);
+            let base = format!(
+                "/browse?id={}&branch={}&path={}",
+                q(id),
+                q(branch),
+                q(path)
+            );
+            let mode = if markdown {
+                if raw {
+                    link(&base, "Rendered", "")
+                } else {
+                    link(&format!("{base}&raw=1"), "Raw", "")
+                }
+            } else if raw {
+                link(&base, "Source", "")
+            } else {
+                link(&format!("{base}&raw=1"), "Raw", "")
+            };
+            let controls = format!(
+                "{mode}<button type=\"button\" data-copy data-copy-target=\"#file-contents\">Copy contents</button>"
+            );
+            let header = if let Some(title) = title {
+                format!(
+                    "<div class=\"file-header\"><h2>{}</h2><div class=\"file-actions\">{controls}</div></div>",
+                    e(title)
+                )
+            } else {
+                format!("<div class=\"file-header\"><div class=\"file-actions\">{controls}</div></div>")
+            };
+            let mut html = format!("<div class=\"file-view\">{header}");
+            if raw {
+                html += &format!(
+                    "<pre class=\"pre raw-source\"><code>{}</code></pre>",
+                    e(text)
+                );
+            } else if markdown {
+                html += &format!(
+                    "<article class=\"markdown\">{}</article>",
+                    crate::browse::markdown(text, id, branch, directory)
+                );
+            } else {
+                html += &highlighted_source(text, path);
+            }
+            html += &format!(
+                "<pre class=\"copy-source\" hidden><code id=\"file-contents\">{}</code></pre></div>",
+                e(text).replace('\r', "&#13;")
+            );
+            html
         }
         "large" => format!("<p class=\"notice\">This file is {}. Text previews are limited to 128 KiB; clone over SSH to inspect it.</p>",bytes(&file["bytes"])),
         "binary" => "<p class=\"notice\">This is a binary or non-UTF-8 file. Clone over SSH to inspect it.</p>".into(),

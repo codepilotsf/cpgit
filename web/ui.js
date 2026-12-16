@@ -2,8 +2,30 @@
 document.addEventListener('click', async event => {
   const copy = event.target.closest('button[data-copy]');
   if (!copy) return;
-  try { await navigator.clipboard.writeText(document.querySelector('#clone-url').textContent); copy.textContent = 'Copied'; }
-  catch { copy.textContent = 'Select and copy the URL'; }
+  const target = copy.dataset.copyTarget ? document.querySelector(copy.dataset.copyTarget) : document.querySelector('#clone-url');
+  if (!target) { copy.textContent = 'Copy unavailable'; return; }
+  const value = 'value' in target ? target.value : target.textContent;
+  try { await navigator.clipboard.writeText(value); copy.textContent = 'Copied'; }
+  catch {
+    // Select the original text, including Markdown formatting and line breaks.
+    if (copy.dataset.copyTarget) {
+      const header = copy.closest('.file-header');
+      let source = header.nextElementSibling;
+      if (!source.matches('textarea')) {
+        source = document.createElement('textarea');
+        source.readOnly = true;
+        source.rows = 5;
+        source.setAttribute('aria-label', 'File contents for manual copy');
+        source.value = value;
+        header.after(source);
+      }
+      source.focus();
+      source.select();
+    } else {
+      window.getSelection().selectAllChildren(target);
+    }
+    copy.textContent = 'Copy selection manually';
+  }
 });
 const importForm = document.querySelector('#import-form');
 if (importForm) importForm.addEventListener('submit', async event => {

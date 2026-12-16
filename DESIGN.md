@@ -162,6 +162,17 @@ components:
     typography: '{typography.code}'
     rounded: '{rounded.field}'
     padding: 12px
+  source-code:
+    backgroundColor: '{colors.rail}'
+    textColor: '{colors.ink}'
+    typography: '{typography.code}'
+    rounded: '{rounded.control}'
+  diff-line-added:
+    backgroundColor: '{colors.badge-success}'
+    textColor: '{colors.badge-success-ink}'
+  diff-line-deleted:
+    backgroundColor: '{colors.badge-danger}'
+    textColor: '{colors.badge-danger-ink}'
   notice:
     backgroundColor: '{colors.notice}'
     textColor: '{colors.notice-ink}'
@@ -283,6 +294,23 @@ Desktop navigation is a vertical list with (11px 13px) item padding and (14px) t
 ### Repository table and summary
 
 Table headers use muted compact labels. Body rows have generous vertical padding of (17px), reduced to (15px) at narrower widths, with horizontal separators. Repository names lead, clone names follow in smaller muted text, and measured storage uses tabular numerals. Selection highlights the whole row and reveals a bordered summary. The summary keeps the clone URL in a pale monospace block with a Copy URL action; copy feedback updates the button text.
+
+### Repository browsing
+
+Repository sections share **Code**, **Commits** and **Settings** tabs with an
+underline current destination and the selected branch preserved across tabs.
+Repository pages use one compact heading with state and access, a slim branch
+toolbar, and the copyable SSH clone URL only at the repository root. Root
+listings omit a root-only breadcrumb; nested directories and files keep an
+accessible breadcrumb trail. The latest-commit bar joins directly to compact
+folder-first file rows with 16px inline SVG icons, with pagination help only
+when another page exists. A single file omits the latest-commit bar. READMEs use
+a compact header with escaped Raw and Copy controls together, followed quickly
+by rendered Markdown; text files use line-numbered monospace source. Long paths,
+names and metadata wrap, and escaped copy contents preserve the exact text.
+Native collapsible unified diffs keep their disclosure marker aligned with the
+filename and use pale green/red line tints. No new fonts, images or remote
+assets are introduced.
 
 ### Notices and confirmations
 

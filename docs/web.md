@@ -283,7 +283,10 @@ SSH/Hub evidence, not acceptance of this new web candidate.
 ## Lightweight essentials
 
 The existing console now includes [combined operational status and read-only
-repository browsing](status-and-browsing.md). Offline [full-instance backup and
-recovery](backup-recovery.md) remains a local operator workflow. The focused
+repository browsing](status-and-browsing.md) with shared branch-preserving
+Code/Commits/Settings tabs, folder-first listings, safe same-repository and
+HTTP(S) Markdown links, rendered/raw document views, line-numbered source,
+linked commit history and collapsible per-file commit diffs. Offline [full-instance backup and recovery](backup-recovery.md)
+remains a local operator workflow. The focused
 [security review and account recovery path](essentials-review.md) describes the
 controls, tests and deployment acceptance still needed.

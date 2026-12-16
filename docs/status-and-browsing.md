@@ -57,9 +57,43 @@ backup timestamp because it cannot observe external storage or encryption keys.
 
 ## Repository browsing
 
-Open a repository and choose **Browse files and commits**. It provides the
-copyable SSH URL, default/selected branch, directory links/breadcrumbs, text or
-Markdown previews and recent commits. Empty repositories explain how to push.
+The Repositories list opens active and archived repository names directly on the
+**Code** tab; deleted and other repository names open their details. Each row
+keeps a **Details** link for the summary and management panel. Browsing shares
+**Code**, **Commits** and **Settings** tabs that preserve the selected branch,
+one compact repository heading with state and current access, and a slim branch
+toolbar. The copyable SSH clone URL appears at the repository root and is not
+repeated on nested paths, history, commit details or settings. Empty repositories
+explain how to push.
+
+**Code** shows the latest commit bar joined directly to a compact folder-first
+file listing (folders, files, symbolic links and submodules use small inline SVG
+icons); a single file omits the latest bar. The directory root omits a
+root-only breadcrumb; nested directories and files keep an accessible breadcrumb
+trail. Pagination help appears only when another page exists. The current
+directory’s README follows the listing with a compact header and **Raw** and
+**Copy contents** controls together. Text files show line numbers and lightweight
+syntax highlighting; **Raw** shows the escaped source, and **Copy contents**
+copies the exact text, including a leading newline and Markdown source.
+Markdown documents render as CommonMark with raw HTML omitted and the output
+sanitized by Ammonia; active content, DOM IDs/styles and images are excluded.
+Relative Markdown links are percent-decoded, resolved against the rendering
+document’s directory (including nested `../` while remaining inside the
+repository) and re-encoded into same-repository, same-branch browse URLs. Safe
+HTTP(S) links remain supported through the sanitizer. Links with other schemes,
+protocol-relative/absolute paths or repository-escaping paths keep their text
+without an `href`. Link destinations, titles and total rewritten link output are
+bounded to prevent repeated-reference or long-path expansion; remote content is
+never fetched by the server.
+
+**Commits** is a separate paginated history view (also used for legacy
+`commit_page` links) with up to twenty linked summaries per page. A full commit
+ID opens its detail view: author, timestamp, message, changed-file totals and
+collapsible unified per-file diffs with added/deleted line tints and native
+disclosure markers aligned with the filename. Commits with no changed files show
+an empty state; binary files are labeled; oversized or unparseable diffs show an
+unavailable explanation while commit metadata remains available. Merges compare
+with their first parent and roots with the empty tree.
 All reads use a current browser session and repository membership checked in the
 daemon; revocation blocks later requests. A result already delivered cannot be
 recalled. Archived repositories can be browsed; deleted/purged/fenced ones cannot.
@@ -67,26 +101,22 @@ recalled. Archived repositories can be browsed; deleted/purged/fenced ones canno
 Limits: two concurrent content queries; five seconds across each query; 2 MiB
 native output per tree/branch query; 100 directory entries/branches per page;
 128 KiB text/README preview; twenty commits/page, at most 1,020 recent commits
-(the final page is page 50). Commit output is capped at 256 KiB. Git queries use
-argument vectors, exact branch refs and resolved object IDs, a clean environment,
-no replace objects, the immutable repository path and the existing shared lock.
-The policy mutex is released for native work and permissions are rechecked
-before returning. There is no shell, filesystem path from a browser, background
-index, web editor or extra daemon.
+(the final page is page 50). Commit metadata and each diff stats/patch query are
+capped at 256 KiB. Each native Git child has a 512 MiB address-space limit.
+Git queries use argument vectors, exact branch refs and
+resolved object IDs, a clean environment, no replace objects, the immutable
+repository path and the existing shared lock. The policy mutex is released for
+native work and permissions are rechecked before returning. There is no shell,
+filesystem path from a browser, background index, web editor or extra daemon.
 
 Directory pagination is over a bounded immediate-tree listing, never a recursive
-walk. Oversized directories show a clone suggestion; deadline/output failures
-elsewhere show the existing unavailable/retry state. Large, binary and non-UTF-8
-files show an explanation without loading their contents. UTF-8 Unicode names
-are preserved and URL-encoded; non-UTF-8 filenames are flagged for SSH inspection.
-Symbolic links display their target as text; submodules are labeled and require
-a clone. Branch selection and navigation follow the current tip each request;
-pagination across a concurrent push may shift. A displayed commit ID identifies
-the snapshot used for that response.
-
-Markdown uses CommonMark and an HTML sanitizer. Scripts, event handlers,
-forms/iframes, dangerous URL schemes and DOM IDs/styles cannot become active.
-Images and relative links are removed to avoid arbitrary same-origin requests,
-tracking and misleading file navigation. Remote content is never fetched by the
-server. Use an SSH clone for unsupported rendering, images, non-UTF-8 content,
-very large trees, full history or diffs.
+walk. Folders sort before files. Oversized directories show a clone suggestion;
+deadline/output failures elsewhere show the existing unavailable/retry state.
+Large, binary and non-UTF-8 files show an explanation without loading their
+contents. UTF-8 Unicode names are preserved and URL-encoded; non-UTF-8 filenames
+are flagged for SSH inspection. Symbolic links display their target as text;
+submodules are labeled and require a clone. Branch selection and navigation
+follow the current tip each request; pagination across a concurrent push may
+shift. A displayed commit ID identifies the snapshot used for that response. Use
+an SSH clone for unsupported rendering, images, non-UTF-8 content, very large
+trees, full history or unavailable diffs.

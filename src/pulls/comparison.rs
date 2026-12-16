@@ -17,18 +17,7 @@ fn command(cfg: &Config, path: &Path) -> Command {
             "-c",
             "core.pager=cat",
         ]);
-    unsafe {
-        cmd.pre_exec(|| {
-            let limit = libc::rlimit {
-                rlim_cur: 512 << 20,
-                rlim_max: 512 << 20,
-            };
-            if libc::setrlimit(libc::RLIMIT_AS, &limit) != 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
+    git::limit_analysis_memory(&mut cmd);
     cmd
 }
 

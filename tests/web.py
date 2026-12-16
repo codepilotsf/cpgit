@@ -158,6 +158,8 @@ def fixture(root,preview=False):
         member=next(u['id'] for u in s.request('GET','/v1/users')['items'] if u['display_name']=='Regular member')
         regular=Browser(port);regular.login('member@example.com',smtp);html=regular.page('/repositories');assert 'Studio website' not in html
         s.acl(repo,[(member,'reader')]);html=regular.page('/repositories');assert 'Studio website' in html and 'Private ungranted' not in html
+        listing=owner.page('/repositories');assert f'href="/browse?id={repo}"' in listing and 'class="repo-details"' in listing and 'href="/repositories?selected=' in listing
+        assert 'Manage repository' in owner.page('/repositories?selected='+repo)
         regular.request('GET','/users',expected=403);regular.request('GET','/status',expected=403);regular.request('GET',f'/repository?id={private}',expected=404)
         csrf=regular.csrf();regular.request('POST','/actions',{'csrf':csrf,'action':'create_user','display_name':'Escalation','email':'escalation@example.com'},expected=403)
         regular.request('POST','/actions',{'csrf':'bad','action':'create_user'},expected=403)
@@ -172,13 +174,26 @@ def fixture(root,preview=False):
         key=s.request('GET',f'/v1/users/{member}/keys')['items'][0]['id'];regular.submit(regular.page(f'/confirm?action=revoke_key&key={key}&user={member}'),'revoke_key');assert 'revoked' in regular.page('/keys')
         # Real native Git input goes through bounded upload chunks and the existing import job.
         source=root/'source';run(['git','init','-b','main',source])
-        (source/'README.md').write_text('# Browser fixture\n\n**Read only**\n\n<script>window.pwned=1</script><img src=x onerror="window.pwned=2"><iframe srcdoc=x></iframe>\n\n[bad](javascript:alert(1))\n')
+        (source/'README.md').write_text('# Browser fixture\n\n**Read only**\n\n<script>window.pwned=1</script><img src=x onerror="window.pwned=2"><iframe srcdoc=x></iframe>\n\n[bad](javascript:alert(1))\n[external](https://example.com/docs)\n[plain](http://example.com/plain)\n[protocol](//example.com/track)\n![pixel](https://example.com/pixel.png)\n\n[nested target](d%C3%ADr/%E6%97%A5%E6%9C%AC%E8%AA%9E%20%26%20%25%3F%23%2B.txt)\n[escape](../outside.txt)\n')
+        (source/'docs').mkdir();(source/'docs'/'README.md').write_text('# Docs readme\n\n[Parent readme](../README.md)\n[Guide](guide%20notes.md)\n[Escape](../../outside.txt)\n')
+        (source/'docs'/'guide notes.md').write_text('# Guide notes\n\n-- Old line\n\n**Markdown bold**\n\n<script>window.raw=1</script>\n')
+        (source/'src').mkdir();(source/'src'/'main.rs').write_text('fn main() {\n    // fixture comment\n    let value = "source";\n    let count = 42;\n    println!("{value} {count}");\n}\n')
+        (source/'leading.txt').write_text('\nFirst line\n')
         (source/'binary.bin').write_bytes(b'\x00\x01\xff')
         (source/'large.txt').write_text('x'*(129*1024))
         (source/'dír').mkdir();(source/'dír'/'日本語 & %?#+.txt').write_text('<script>plain text stays escaped</script>\n')
         (source/'link').symlink_to('/etc/passwd')
         for n in range(105):(source/f'file-{n:03}.txt').write_text(f'File {n}\n')
         run(['git','-C',source,'add','.']);run(['git','-C',source,'-c','user.name=Fixture','-c','user.email=fixture@example.com','commit','-m','Fixture'])
+        (source/'docs'/'guide notes.md').write_text('# Guide notes\n\n++ New line\n\n**Markdown bold**\n\nUpdated\n\n<script>window.raw=1</script>\n')
+        (source/'dír'/'日本語 & %?#+.txt').write_text('<script>plain text stays escaped</script>\nupdated\n')
+        (source/'binary.bin').write_bytes(b'\x00\x01\xff\x02')
+        run(['git','-C',source,'add','.']);run(['git','-C',source,'-c','user.name=Fixture','-c','user.email=fixture@example.com','commit','-m','Update docs and binary'])
+        change=run(['git','-C',source,'rev-parse','HEAD']).stdout.strip()
+        (source/'large.txt').write_text('y'*(129*1024))
+        (source/'large2.txt').write_text('z'*(129*1024))
+        run(['git','-C',source,'add','.']);run(['git','-C',source,'-c','user.name=Fixture','-c','user.email=fixture@example.com','commit','-m','Oversized diff'])
+        oversized=run(['git','-C',source,'rev-parse','HEAD']).stdout.strip()
         for n in range(21):run(['git','-C',source,'-c','user.name=Fixture','-c','user.email=fixture@example.com','commit','--allow-empty','-m',f'Recent commit {n}'])
         oid=run(['git','-C',source,'rev-parse','HEAD']).stdout.strip()
         run(['git','-C',source,'branch','topic/日本語'])
@@ -230,18 +245,101 @@ def fixture(root,preview=False):
         page=regular.page('/browse?id='+imported)
         assert '<h1>Browser fixture</h1>' in page and '<strong>Read only</strong>' in page
         assert '<script>window.pwned' not in page and '<img ' not in page and '<iframe' not in page and 'href="javascript:' not in page
-        assert 'Older commits' in page and 'Next page' in page and 'More branches' in page
+        assert 'href="https://example.com/docs"' in page and 'href="http://example.com/plain"' in page
+        assert 'href="//example.com' not in page and 'src="https://example.com/pixel.png' not in page
+        assert 'aria-label="Repository sections"' in page and '>Code</a>' in page and '>Commits</a>' in page and '>Settings</a>' in page
+        assert 'class="heading repo-heading"' in page and 'class="repo-meta"' in page and 'Your access: <strong>reader</strong>' in page
+        assert 'Read-only files, commits and repository settings.' not in page and 'Snapshot ' not in page and '<h2>Files</h2>' not in page
+        assert 'aria-label="Breadcrumb"' not in page and 'Latest commit' in page and f'revision={oid}' in page
+        assert '<div class="file-browser"><div class="commit-bar">' in page and 'class="file-list"' in page
+        assert 'Copy clone URL' in page and 'id="clone-url"' in page and 'Open branch' in page
+        assert '<svg class="file-icon"' in page and 'aria-label="Folder"' in page and 'aria-label="File"' in page
+        assert page.index('>docs<') < page.index('>file-000.txt<')
+        nested_href=f'/browse?id={imported}&amp;branch=main&amp;path='+urllib.parse.quote('dír/日本語 & %?#+.txt',safe='')
+        assert nested_href in page and 'path=outside.txt' not in page
+        assert 'Older commits' not in page and 'Next page' in page and 'Up to 100 entries per page.' in page and 'More branches' in page
         assert 'branch-099' in page and 'file-104.txt' not in page
         assert 'file-104.txt' in regular.page('/browse?id='+imported+'&after=file-098.txt')
-        assert 'Fixture' in regular.page('/browse?id='+imported+'&commit_page=1')
+        history=regular.page('/browse?id='+imported+'&history=true')
+        assert 'Recent commit 20' in history and f'href="/browse?id={imported}&amp;branch=main&amp;revision={oid}"' in history
+        assert 'aria-current="page">Commits</a>' in history and 'Older commits' in history
+        assert 'id="clone-url"' not in history and 'Copy clone URL' not in history and '<h2>Commits</h2>' not in history
+        assert 'Up to 20 commits per page.' not in history and 'Snapshot ' not in history
+        older=regular.page('/browse?id='+imported+'&history=true&commit_page=1')
+        assert 'Fixture' in older and 'Update docs and binary' in older and 'Oversized diff' in older
+        legacy=regular.page('/browse?id='+imported+'&commit_page=1')
+        assert 'Fixture' in legacy and 'Commits' in legacy and 'Newer commits' in legacy
         assert 'topic/日本語' in regular.page('/browse?id='+imported+'&branches_after=branch-099')
+        branch_name='topic/日本語';branch_q=urllib.parse.quote(branch_name,safe='')
+        branch_tab=regular.page('/browse?id='+imported+'&branch='+branch_q)
+        assert f'<option value="{branch_name}" selected>' in branch_tab
+        assert f'href="/browse?id={imported}&amp;branch={branch_q}"' in branch_tab
+        assert f'href="/browse?id={imported}&amp;history=true&amp;branch={branch_q}"' in branch_tab
+        assert f'href="/repository?id={imported}&amp;branch={branch_q}"' in branch_tab
+        commits_branch=regular.page('/browse?id='+imported+'&history=true&branch='+branch_q)
+        assert f'href="/browse?id={imported}&amp;branch={branch_q}"' in commits_branch
+        assert f'href="/repository?id={imported}&amp;branch={branch_q}"' in commits_branch
+        assert f'href="/browse?id={imported}&amp;branch={branch_q}&amp;revision={oid}"' in commits_branch
+        settings_branch=regular.page('/repository?id='+imported+'&branch='+branch_q)
+        assert f'href="/browse?id={imported}&amp;branch={branch_q}"' in settings_branch
+        assert f'href="/browse?id={imported}&amp;history=true&amp;branch={branch_q}"' in settings_branch
+        docs=regular.page('/browse?id='+imported+'&path=docs')
+        assert '<h1>Docs readme</h1>' in docs
+        assert 'aria-label="Breadcrumb"' in docs and 'Repository root' in docs and 'class="commit-bar"' in docs
+        assert 'id="clone-url"' not in docs and 'Copy clone URL' not in docs
+        assert '<h2>Files</h2>' not in docs and 'Up to 100 entries per page.' not in docs
+        assert '<div class="file-header"><h2>README.md</h2><div class="file-actions">' in docs
+        assert f'href="/browse?id={imported}&amp;branch=main&amp;path=docs%2FREADME.md&amp;raw=1"' in docs
+        assert f'href="/browse?id={imported}&amp;branch=main&amp;path=README.md"' in docs
+        assert f'href="/browse?id={imported}&amp;branch=main&amp;path=docs%2Fguide%20notes.md"' in docs
+        assert 'path=outside.txt' not in docs
+        guide=regular.page('/browse?id='+imported+'&path=docs/guide%20notes.md')
+        assert '<h1>Guide notes</h1>' in guide and '<strong>Markdown bold</strong>' in guide
+        assert 'aria-label="Breadcrumb"' in guide and 'class="commit-bar"' not in guide and 'Latest commit' not in guide
+        assert 'id="clone-url"' not in guide and 'Copy clone URL' not in guide
+        assert '<div class="file-header"><div class="file-actions">' in guide
+        guide_q=urllib.parse.quote_plus('docs/guide notes.md',safe='')
+        assert f'href="/browse?id={imported}&amp;branch=main&amp;path={guide_q}&amp;raw=1"' in guide
+        assert '<script>window.raw=1</script>' not in guide and 'Copy contents' in guide and 'data-copy-target="#file-contents"' in guide
+        assert '<pre class="copy-source" hidden><code id="file-contents">' in guide and '<textarea id="file-contents"' not in guide
+        raw_guide=regular.page('/browse?id='+imported+'&path=docs/guide%20notes.md&raw=1')
+        assert 'raw-source' in raw_guide and '&lt;script&gt;window.raw=1&lt;/script&gt;' in raw_guide and '<h1>Guide notes</h1>' not in raw_guide
+        assert '>Rendered</a>' in raw_guide
+        source_page=regular.page('/browse?id='+imported+'&path=src/main.rs')
+        assert 'class="source"' in source_page and 'class="line"' in source_page
+        assert 'tok-kw' in source_page and 'tok-str' in source_page and 'tok-com' in source_page and 'Copy contents' in source_page
+        assert 'class="commit-bar"' not in source_page and '&amp;raw=1' in source_page
+        raw_source=regular.page('/browse?id='+imported+'&path=src/main.rs&raw=1')
+        assert 'raw-source' in raw_source and 'fn main() {' in raw_source
+        leading=regular.page('/browse?id='+imported+'&path=leading.txt')
+        assert '<code id="file-contents">\nFirst line\n</code>' in leading
         unicode_path=urllib.parse.urlencode({'id':imported,'branch':'topic/日本語','path':'dír/日本語 & %?#+.txt'})
         assert '&lt;script&gt;plain text stays escaped&lt;/script&gt;' in regular.page('/browse?'+unicode_path)
         assert 'binary or non-UTF-8' in regular.page('/browse?id='+imported+'&path=binary.bin')
         assert 'limited to 128 KiB' in regular.page('/browse?id='+imported+'&path=large.txt')
         assert '/etc/passwd' in regular.page('/browse?id='+imported+'&path=link')
+        change_page=regular.page(f'/browse?id={imported}&branch=main&revision={change}')
+        assert 'Update docs and binary' in change_page and '3 files changed' in change_page
+        assert '+4' in change_page and '-1' in change_page
+        assert 'class="diff-file"' in change_page and 'class="diff-line add"' in change_page and 'class="diff-line del"' in change_page
+        assert 'class="diff-line del">--- Old line</span>' in change_page
+        assert 'class="diff-line add">+++ New line</span>' in change_page
+        assert 'class="diff-line meta">+++ b/docs/guide notes.md' in change_page
+        assert 'Binary' in change_page and 'Binary file' in change_page and 'dír/日本語' in change_page
+        assert '<script>plain text stays escaped</script>' not in change_page
+        assert 'id="clone-url"' not in change_page and 'Copy clone URL' not in change_page and 'Snapshot ' not in change_page
+        empty_page=regular.page(f'/browse?id={imported}&branch=main&revision={oid}')
+        assert 'No file changes' in empty_page and 'Recent commit 20' in empty_page
+        unavailable=regular.page(f'/browse?id={imported}&branch=main&revision={oversized}')
+        assert 'Diff unavailable' in unavailable and '256 KiB' in unavailable
         regular.request('GET','/browse?id='+imported+'&path=../control',expected=422)
+        regular.request('GET','/browse?id='+imported+'&revision=HEAD',expected=422)
         regular.request('GET','/browse?id='+private,expected=404)
+        settings_page=regular.page('/repository?id='+imported)
+        assert 'aria-label="Repository sections"' in settings_page and 'aria-current="page">Settings</a>' in settings_page
+        assert 'class="heading repo-heading"' in settings_page and 'Repository settings, access and lifecycle.' not in settings_page
+        assert 'id="clone-url"' not in settings_page and 'Copy clone URL' not in settings_page
+        assert 'Default branch' in settings_page
         # Exercise the backend directly too; HTML navigation is not its authorization boundary.
         def bridge(path,body,expected):
             sock=socket.socket(socket.AF_UNIX);sock.connect(str(root/'run/web.sock'))
@@ -252,10 +350,17 @@ def fixture(root,preview=False):
         bridge('/browse',{'session':session,'repository':imported,'path':'dír/日本語 & %?#+.txt'},200)
         bridge('/browse',{'session':session,'repository':private},404)
         bridge('/browse',{'session':session,'repository':imported,'branch':'--evil'},404)
+        history_bridge=bridge('/browse',{'session':session,'repository':imported,'history':True},200)
+        assert len(history_bridge['commits'])==20 and history_bridge['commits_next_page']==1
+        detail_bridge=bridge('/browse',{'session':session,'repository':imported,'revision':change},200)['detail']
+        assert detail_bridge['id']==change and detail_bridge['unavailable'] is False and len(detail_bridge['files'])==3
         bridge('/request',{'session':session,'method':'GET','path':f'/v1/users/{s.operator}/keys'},404)
         s.acl(imported,[])
         regular.request('GET','/browse?id='+imported,expected=404)
+        regular.request('GET',f'/browse?id={imported}&history=true',expected=404)
+        regular.request('GET',f'/browse?id={imported}&revision={change}',expected=404)
         bridge('/browse',{'session':session,'repository':imported},404)
+        bridge('/browse',{'session':session,'repository':imported,'revision':change},404)
         s.acl(imported,[(member,'reader')])
         # GUI purge submits retain exact-name, original-version and service-admin checks.
         purge=Forms(owner.page('/confirm?action=purge&repository='+imported)).find('purge')['fields']
@@ -296,7 +401,8 @@ def fixture(root,preview=False):
         assert 'value="bRoWsEr"' in archived
         assert 'No matching repositories' in owner.page('/repositories?state=archived&search=missing')
         head,_=owner.submit(owner.page(f'/confirm?action=delete&repository={imported}'),'delete');s.wait(urllib.parse.parse_qs(urllib.parse.urlsplit(head['location']).query)['id'][0]);assert (root/'data/repos'/imported[:2]/(imported+'.git')).exists()
-        assert 'Browser import' in owner.page('/repositories?state=deleted')
+        deleted_listing=owner.page('/repositories?state=deleted')
+        assert 'Browser import' in deleted_listing and f'href="/repository?id={imported}"' in deleted_listing and f'href="/browse?id={imported}"' not in deleted_listing
         assert 'Browser import' not in owner.page('/repositories?state=archived')
         head,_=owner.submit(owner.page(f'/confirm?action=restore&repository={imported}'),'restore');s.wait(urllib.parse.parse_qs(urllib.parse.urlsplit(head['location']).query)['id'][0]);assert s.request('GET','/v1/repositories/'+imported)['state']=='archived'
         # Email reenrollment and disable invalidate live browser sessions without
@@ -309,7 +415,7 @@ def fixture(root,preview=False):
         logout_cookie='; '.join(k+'='+v for k,v in owner.cookies.items())
         owner.request('POST','/logout',{'csrf':owner.csrf()},expected=303);owner.request('GET','/repositories',expected=303)
         owner.request('GET','/repositories',headers={'Cookie':logout_cookie},expected=303)
-        print('PASS: OTP/session rotation and revocation, CSRF, scoped roles, destructive safeguards, public/private URL import and retry, native bundle import/export, bounded file/branch/commit browsing, Unicode, binary/large files, README sanitization and revoked content access',flush=True)
+        print('PASS: OTP/session rotation and revocation, CSRF, scoped roles, destructive safeguards, public/private URL import and retry, native bundle import/export, branch-preserving browsing tabs, compact headings/toolbar, folder-first files joined to the latest bar, safe HTTP(S)/relative Markdown links, history/diffs, source/raw/exact copy, Unicode, binary/large files, README sanitization and revoked content access',flush=True)
         if preview:
             # Keep only this task's disposable local fixture alive for visual review.
             (root/'preview.json').write_text(json.dumps({'url':f'http://127.0.0.1:{port}','email':'owner@example.com','root':str(root)}))

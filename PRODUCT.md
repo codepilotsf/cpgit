@@ -46,10 +46,11 @@ changes to the activated service, production identities, DNS, data or remotes.
 
 - Repositories, users, personal SSH keys, reader/writer/admin memberships,
   lifecycle, import/export, audit/status/storage, offline instance recovery and
-  bounded read-only file/README/recent-commit browsing. The essentials brief
-  explicitly authorizes these additions to the original management scope.
-- No diffs/reviews, issues, merge requests, CI, registry, LFS service, deploy keys,
-  web editing, backup scheduler or monitoring platform.
+  bounded read-only browsing of files, rendered Markdown documents, line-numbered
+  source, commit history and per-commit diffs.
+- The console excludes pull request reviews, approvals, issues, CI, a registry,
+  LFS service, deploy keys, web editing, backup scheduler or monitoring platform.
+  The separate API and checkout CLI support pull requests and reviews.
 - Preserve the authenticated private management boundary and current-policy
   checks. A browser session must not inherit unrestricted operator authority.
 - Preserve immutable repository paths, fingerprint and route tombstones,

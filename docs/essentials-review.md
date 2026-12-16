@@ -55,9 +55,16 @@ vulnerabilities or acceptance of a live deployment.
 - **Content and secrets:** no credentials in URLs, browser storage or audit;
   no-store responses, restrictive CSP and escaped policy values. Native errors
   are mapped to bounded error codes, without filesystem paths/native stderr.
-  CommonMark output passes through maintained Ammonia HTML sanitization; active
-  tags, styles/IDs, images and relative URLs are excluded. No repository assets
-  are fetched, scripts executed, symbolic links followed or submodules expanded.
+  CommonMark output omits raw HTML and passes through maintained Ammonia HTML
+  sanitization; active tags, styles/IDs and images are excluded. Relative
+  Markdown links are percent-decoded and normalized only into same-repository,
+  same-branch browse URLs; safe HTTP(S) links remain supported by the sanitizer.
+  Other schemes, protocol-relative, absolute and root-escaping links lose their
+  `href`. Link destinations, titles and total rewritten link output have fixed
+  size and total budgets so repeated references and long paths cannot amplify
+  the response. File source/raw views are HTML-escaped and commit diffs are
+  escaped per line. No repository assets are fetched, scripts executed, symbolic
+  links followed or submodules expanded.
 - **Consequential actions:** typed-name confirmation, original row version,
   stable idempotency, backend service-admin checks and durable draining remain.
   HTTP 202 and replay are shown as an operation to poll, never completion.
