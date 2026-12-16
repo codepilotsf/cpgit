@@ -34,10 +34,11 @@
 .branch-form label{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:550;color:var(--muted);min-width:0;max-width:100%}
 .branch-form select{padding:6px 9px;max-width:100%;min-width:0;height:34px}
 .branch-form button,.branch-picker .button{padding:6px 10px;font-size:13px}
-.clone-control{position:relative;display:flex;align-items:center;gap:8px;min-width:0;flex:1;max-width:640px}
-.clone-control .clone{margin:0;padding:7px 10px;flex:1;min-width:0}
+.clone-control{position:relative;display:flex;align-items:center;justify-content:flex-end;gap:8px;min-width:0;flex:1 1 320px}
+.clone-control .clone{margin:0;padding:0;border:0;background:none;color:var(--muted);text-align:right;word-break:normal;overflow-wrap:anywhere}
 .clone-control button{flex:none;width:34px;height:34px;padding:0}
-.clone-control [role=status]:not(:empty){position:absolute;right:0;bottom:calc(100% + 6px);background:var(--ink);color:var(--ground);border-radius:5px;padding:4px 8px;font-size:13px;pointer-events:none}
+.clone-control [role=status]{position:absolute;right:0;bottom:calc(100% + 6px);pointer-events:none}
+.clone-control [role=status]:not(:empty){background:var(--ink);color:var(--ground);border-radius:5px;padding:4px 8px;font-size:13px}
 .breadcrumbs{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 10px;font-size:13px;color:var(--muted);min-width:0}
 .breadcrumbs a,.breadcrumbs span{overflow-wrap:anywhere;min-width:0}
 .crumb-sep{color:var(--muted);user-select:none}
@@ -110,7 +111,7 @@
   .branch-picker{width:100%}
   .branch-form{width:100%}
   .branch-form select{flex:1;width:auto}
-  .clone-control{max-width:none;width:100%}
+  .clone-control{flex:auto;width:100%}
   .commit-bar .commit-meta{margin-left:0;width:100%}
   .diff-body{padding:8px 0}
   .diff-file-head{gap:8px}
