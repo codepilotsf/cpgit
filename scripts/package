@@ -2,17 +2,27 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # Creates a local installation archive; does not publish a release or deploy.
-mise exec -- cargo build --release --locked
-version=$(mise exec -- cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys;print(json.load(sys.stdin)["packages"][0]["version"])')
+if command -v mise >/dev/null 2>&1 && mise which cargo >/dev/null 2>&1; then
+  run_tool() { mise exec -- "$@"; }
+elif command -v cargo >/dev/null 2>&1 && command -v rustc >/dev/null 2>&1; then
+  run_tool() { "$@"; }
+else
+  printf 'cpgit package: cargo and rustc were not found.\nInstall the pinned Rust toolchain via rustup (https://rustup.rs) or run '\''mise install'\''.\n' >&2
+  exit 1
+fi
+
+run_tool cargo build --release --locked
+version=$(run_tool cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys;print(json.load(sys.stdin)["packages"][0]["version"])')
 package_name="cpgit-${version}-$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m)"
 mkdir -p .local/packages
 package_dir=$(mktemp -d ".local/packages/${package_name}.XXXXXX")
+trap 'rm -rf "$package_dir"' EXIT
 mkdir -p "$package_dir/bin"
 install -m 0755 target/release/gitsvc "$package_dir/bin/gitsvc"
 cp scripts/install.py "$package_dir/install.py"
 cp -R config packaging docs "$package_dir/"
 cp README.md "$package_dir/README.md"
 cp LICENSE "$package_dir/LICENSE"
-mise exec -- python3 scripts/dependency-notices.py "$package_dir/THIRD-PARTY-NOTICES.txt"
+run_tool python3 scripts/dependency-notices.py "$package_dir/THIRD-PARTY-NOTICES.txt"
 tar -czf ".local/packages/${package_name}.tar.gz" -C "$package_dir" .
 printf 'Local package: .local/packages/%s.tar.gz\n' "$package_name"

@@ -35,39 +35,75 @@ SMTP relay; this package does not create an email-provider account.
 
 ## Fresh installation package
 
-Build a local archive with `bash scripts/package`. It includes the Rust binary,
-installer, configuration templates, units and operator documentation. It does not
-publish or deploy anything. Linux, systemd, Python 3.11+, native Git and OpenSSH
-must already be installed on the destination; inspect their installed versions and
-patch status. Build on the target Linux architecture and a compatible libc.
+Build a local archive with `bash scripts/package` (works with `rustup`/`cargo`
+on `PATH` or with `mise`). It includes the Rust binary, installer,
+configuration templates, units and operator documentation. It does not publish
+or deploy anything. Linux, systemd, Python 3.11+, native Git, OpenSSH, and
+`e2fsprogs` (when creating a single-disk loopback volume) must already be
+installed on the destination; inspect their installed versions and patch
+status. Build on the target Linux architecture and a compatible libc.
 
-Prepare a dedicated mounted ext4 or XFS block volume for Git data. The installer
-checks its actual mountpoint, distinct device from `/`, block-device source, empty
-contents, free bytes and capacity. It refuses ordinary directories, bind mounts,
-network filesystems, existing service accounts and existing installation files.
-The dedicated filesystem is the supported automatic-install boundary. A project
-quota installation still uses the manual runbook and requires actual quota and
-exhaustion verification. Neither a configured reservation nor a volume marker
-proves that a project quota exists.
+Git data requires a dedicated local ext4 or XFS filesystem so repository writes
+cannot fill `/`. The installer supports two ways to provide that boundary:
 
-Create a private SMTP TOML file using `config/mail.example.toml`, mode `0600`.
-Remote SMTP uses verified implicit TLS or required STARTTLS. A plaintext SMTP sink
-is allowed only on a literal loopback address in explicit development mode.
+- **Existing mounted volume:** mount an empty ext4 or XFS block filesystem at
+  `--data-root` (for example `/srv/cpgit`). The installer checks its mountpoint,
+  distinct device from `/`, block-device source, empty contents, free bytes and
+  capacity. It refuses ordinary directories, bind mounts, network filesystems,
+  existing service accounts and existing installation files.
+- **Single-disk server (opt-in loopback volume):** pass
+  `--create-volume-size 20G` (or answer the prompt in interactive mode). During
+  `--apply`, the installer allocates a **non-sparse** ext4 image (default
+  `/var/lib/cpgit-data.ext4`, override with `--volume-image`), checks that host
+  OS headroom remains free, formats it with `mkfs.ext4`, mounts it at
+  `--data-root`, verifies the block-device mount and filesystem UUID, and adds
+  an `/etc/fstab` entry so it remounts across reboots.
 
-After unpacking the archive on a **fresh** host:
+A project quota installation still uses the manual runbook and requires actual
+quota and exhaustion verification. Neither a configured reservation nor a
+volume marker proves that a project quota exists.
+
+After unpacking the archive on a **fresh** host, run the guided interactive
+installer:
 
 ```sh
-sudo python3 install.py --plan \
+sudo python3 install.py
+```
+
+Interactive mode prompts for domain, administrator email, HTTPS mode, Git SSH
+port, storage (existing mount or fixed-size loopback image), and SMTP relay
+settings, offers a live SMTP TLS/login check (without sending email), runs all
+preflight checks together, and asks for explicit confirmation before applying.
+
+For non-interactive installation, create a private SMTP TOML file using
+`config/mail.example.toml`, mode `0600` (replacing all placeholder values).
+Remote SMTP uses verified implicit TLS or required STARTTLS. A plaintext SMTP
+sink is allowed only on a literal loopback address in explicit development mode.
+
+Run a read-only preflight first (add `--check-smtp` to test live SMTP TLS and
+authentication, and `--create-volume-size 20G` on a single-disk host):
+
+```sh
+sudo python3 install.py --plan --check-smtp \
   --data-root /srv/cpgit --domain git.example.com \
   --admin-email operator@example.com --mail-config /root/cpgit-mail.toml
 ```
 
-The default is a read-only preflight. Review it, then use the same arguments with
-`--apply` to install files, five distinct OS accounts and systemd units and start
-the installation. Failure retains state for inspection; the installer does not
-remove accounts or data or silently retry a partially installed host. The
-installer does not download dependencies, partition disks, mount volumes, edit
-DNS, change administrative SSH, import data or modify client remotes.
+Review the plan, then run `--apply` with `--acme-production` for trusted
+production certificates (or omit `--acme-production` for staging / proxy mode):
+
+```sh
+sudo python3 install.py --apply --acme-production \
+  --data-root /srv/cpgit --domain git.example.com \
+  --admin-email operator@example.com --mail-config /root/cpgit-mail.toml
+```
+
+The installer verifies daemon readiness and confirms that `gitsvc.service`,
+`gitsvc-ssh.service`, `gitsvc-web.service` and `gitsvc-fetch.socket` remain
+active. Failure retains state for inspection; the installer does not remove
+accounts or data or silently retry a partially installed host. The installer
+does not download OS packages, partition raw disks, edit DNS, change
+administrative SSH, import data or modify client remotes.
 
 Git SSH uses a separate port, default `2222`; select an unused port with
 `--ssh-port`. Administrative SSH stays as it is. The restricted Git account uses
@@ -86,12 +122,16 @@ instead. Occupied listeners cause startup/preflight failure, not takeover.
 
 ACME defaults to staging so rehearsals do not request production certificates.
 Staging certificates are not browser-trusted. For the real installation, pass
-`--acme-production` deliberately; this requests a trusted certificate and accepts
-the CA's terms for this installation. Certificate acquisition and renewal run in
-the unprivileged web process; the cache is private under
-`/var/lib/gitsvc-web/acme`. A certificate failure does not fall back to HTTP login.
-The CA account key and certificates survive service restarts and package upgrades.
-They are not included in Git exports or the installation archive.
+`--acme-production` deliberately (or confirm it in interactive mode); this
+requests a trusted certificate and accepts the CA's terms for this installation.
+If you installed with staging first and want to switch to production afterward,
+set `acme_production = true` in `/etc/gitsvc/web.toml` and restart
+`gitsvc-web.service` (`sudo systemctl restart gitsvc-web`). Certificate
+acquisition and renewal run in the unprivileged web process; the cache is
+private under `/var/lib/gitsvc-web/acme`. A certificate failure does not fall
+back to HTTP login. The CA account key and certificates survive service
+restarts and package upgrades. They are not included in Git exports or the
+installation archive.
 
 ### Existing HTTPS reverse proxy
 

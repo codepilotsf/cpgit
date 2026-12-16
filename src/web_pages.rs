@@ -348,7 +348,7 @@ fn repositories(b: &Browser, p: &Params) -> Result<String> {
                 "No matching repositories on this page"
             },
             if b.admin() {
-                "Create a repository or import a bundle. Deleted repositories retain their data; purged repositories are excluded."
+                "Create a repository or import one from an HTTPS URL or bundle. Deleted repositories retain their data; purged repositories are excluded."
             } else {
                 "Your administrator can grant you access to a repository."
             },
