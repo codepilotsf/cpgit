@@ -578,22 +578,64 @@ fn read(core: &mut Core, caller: &Caller, parts: &[&str], query: &str) -> Result
         }
         ["v1", "users"] => {
             admin(caller)?;
-            let mut stmt=core.db.prepare("SELECT id,display_name,enabled,service_admin,version FROM users WHERE id>? ORDER BY id LIMIT 100")?;
-            let rows=stmt.query_map([page(query,"after").unwrap_or_default()],|r|Ok(json!({"id":r.get::<_,String>(0)?,"display_name":r.get::<_,String>(1)?,"enabled":r.get::<_,bool>(2)?,"service_admin":r.get::<_,bool>(3)?,"version":r.get::<_,i64>(4)?})))?.collect::<std::result::Result<Vec<_>,_>>()?;
-            let mut rows = rows;
-            for user in &mut rows {
-                user["email"] = core
-                    .db
-                    .query_row(
-                        "SELECT email FROM web_accounts WHERE user_id=?",
-                        [user["id"].as_str().unwrap_or("")],
-                        |r| r.get::<_, String>(0),
-                    )
-                    .optional()?
-                    .map(Value::String)
-                    .unwrap_or(Value::Null);
-            }
-            json!({"items":rows,"next_after":rows.last().map(|r|r["id"].clone())})
+            let condition = match page(query, "access").as_deref() {
+                None => "",
+                Some("browser") => " AND u.enabled=1 AND a.user_id IS NOT NULL",
+                Some("other") => " AND u.enabled=1 AND a.user_id IS NULL",
+                Some("disabled") => " AND u.enabled=0",
+                _ => bail!("invalid_input"),
+            };
+            let sql = format!(
+                "SELECT u.id,u.display_name,u.enabled,u.service_admin,u.version,a.email,
+                 EXISTS(SELECT 1 FROM ssh_keys k WHERE k.user_id=u.id AND k.revoked_at IS NULL),
+                 EXISTS(SELECT 1 FROM api_tokens t WHERE t.user_id=u.id AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>?))
+                 FROM users u LEFT JOIN web_accounts a ON a.user_id=u.id
+                 WHERE u.id>?{condition} ORDER BY u.id LIMIT 101"
+            );
+            let mut stmt = core.db.prepare(&sql)?;
+            let mut rows = stmt
+                .query_map(
+                    params![now(), page(query, "after").unwrap_or_default()],
+                    |r| {
+                        Ok(json!({
+                            "id": r.get::<_, String>(0)?,
+                            "display_name": r.get::<_, String>(1)?,
+                            "enabled": r.get::<_, bool>(2)?,
+                            "service_admin": r.get::<_, bool>(3)?,
+                            "version": r.get::<_, i64>(4)?,
+                            "email": r.get::<_, Option<String>>(5)?,
+                            "has_ssh_key": r.get::<_, bool>(6)?,
+                            "has_api_token": r.get::<_, bool>(7)?,
+                        }))
+                    },
+                )?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            let next_after = if rows.len() > 100 {
+                rows.get(99).map(|v| v["id"].clone())
+            } else {
+                None
+            };
+            rows.truncate(100);
+            let counts = core.db.query_row(
+                "SELECT
+                 COUNT(*) FILTER (WHERE u.enabled=1 AND a.user_id IS NOT NULL),
+                 COUNT(*) FILTER (WHERE u.enabled=1 AND a.user_id IS NULL),
+                 COUNT(*) FILTER (WHERE u.enabled=0)
+                 FROM users u LEFT JOIN web_accounts a ON a.user_id=u.id",
+                [],
+                |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, i64>(1)?,
+                        r.get::<_, i64>(2)?,
+                    ))
+                },
+            )?;
+            json!({
+                "items": rows,
+                "next_after": next_after,
+                "counts": {"browser":counts.0,"other":counts.1,"disabled":counts.2}
+            })
         }
         ["v1", "repositories"] => {
             let mut stmt = core

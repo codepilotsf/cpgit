@@ -833,49 +833,126 @@ fn keys(b: &Browser, p: &Params) -> Result<String> {
     body += "</section>";
     Ok(shell(b, "SSH keys", "/keys", &body))
 }
+fn user_access(value: &str) -> &'static str {
+    match value {
+        "other" => "other",
+        "disabled" => "disabled",
+        _ => "browser",
+    }
+}
 fn users(b: &Browser, p: &Params) -> Result<String> {
     ensure!(b.admin(), "forbidden");
-    let data = b.get(&format!("/v1/users?after={}", q(param(p, "after"))))?;
-    let mut body = heading(
-        "Users",
-        "Create accounts, enroll email addresses and manage service access.",
-        "",
-    );
-    body += "<div class=\"table-scroll\"><table><thead><tr><th>Person</th><th>Email sign-in</th><th>Role</th><th>State</th><th>Actions</th></tr></thead><tbody>";
-    for u in items(&data) {
-        let id = s(u, "id");
+    let filter = user_access(param(p, "access"));
+    let data = b.get(&format!(
+        "/v1/users?access={filter}&after={}",
+        q(param(p, "after"))
+    ))?;
+    let count = |key: &str| data["counts"][key].as_u64().unwrap_or(0);
+    let description = match filter {
+        "other" => {
+            "These enabled accounts can use SSH keys or API tokens without signing in by email."
+        }
+        "disabled" => "Disabled accounts have no access. Their history is kept for auditing.",
+        _ => "These accounts can sign in with a code sent by email.",
+    };
+    let mut body = heading("Users", description, "");
+    body += "<nav class=\"actions user-filters\" aria-label=\"User filters\">";
+    for (key, label) in [
+        ("browser", "Browser sign-ins"),
+        ("other", "Other access"),
+        ("disabled", "Disabled"),
+    ] {
         body += &format!(
-            "<tr><td><a href=\"/users?id={id}\">{}</a><small>{}</small></td><td>{}</td><td>{}</td><td>{}</td><td><a href=\"/keys?user={id}\">SSH keys</a></td></tr>",
-            e(s(u, "display_name")),
-            short(id),
-            if u["email"].is_string() {
+            "<a class=\"button\" href=\"/users?access={key}\"{}>{label} ({})</a>",
+            if key == filter {
+                " aria-current=\"page\""
+            } else {
+                ""
+            },
+            count(key)
+        );
+    }
+    body += "</nav>";
+    if items(&data).is_empty() {
+        let (title, description) = match filter {
+            "other" => (
+                "No other accounts",
+                "Enabled accounts without an enrolled email appear here, including accounts with no configured credentials.",
+            ),
+            "disabled" => (
+                "No disabled accounts",
+                "Accounts you disable will appear here.",
+            ),
+            _ => (
+                "No browser sign-ins",
+                "Enroll an email address to enable browser sign-in.",
+            ),
+        };
+        body += &empty(title, description, "");
+    } else {
+        body += &format!(
+            "<div class=\"table-scroll user-directory\"><table><thead><tr><th>Account</th><th>{}</th><th>Role</th><th>State</th><th>Actions</th></tr></thead><tbody>",
+            if filter == "other" {
+                "Available access"
+            } else {
+                "Email sign-in"
+            }
+        );
+        for u in items(&data) {
+            let id = s(u, "id");
+            let access = if filter == "other" {
+                match (u["has_ssh_key"] == true, u["has_api_token"] == true) {
+                    (true, true) => "SSH key, API token".to_owned(),
+                    (true, false) => "SSH key".to_owned(),
+                    (false, true) => "API token".to_owned(),
+                    (false, false) => "No credentials".to_owned(),
+                }
+            } else if u["email"].is_string() {
                 e(s(u, "email"))
             } else {
                 "Not enrolled".into()
-            },
-            if u["service_admin"] == true {
-                "Service admin"
-            } else {
-                "Member"
-            },
-            badge(if u["enabled"] == true {
-                "enabled"
-            } else {
-                "disabled"
-            })
+            };
+            body += &format!(
+                "<tr><td><a href=\"/users?access={filter}&amp;id={id}#edit-user\">{}</a>{}<small>{}</small></td><td>{}</td><td>{}</td><td>{}</td><td><a href=\"/keys?user={id}\">SSH keys</a></td></tr>",
+                e(s(u, "display_name")),
+                if id == b.user() {
+                    " <span class=\"badge\">You</span>"
+                } else {
+                    ""
+                },
+                short(id),
+                access,
+                if u["service_admin"] == true {
+                    "Service admin"
+                } else {
+                    "Member"
+                },
+                badge(if u["enabled"] == true {
+                    "enabled"
+                } else {
+                    "disabled"
+                })
+            );
+        }
+        body += "</tbody></table></div>";
+    }
+    if data["next_after"].is_string() {
+        body += &pagination(
+            &format!("/users?access={filter}"),
+            &data,
+            "100 accounts per page",
         );
     }
-    body += "</tbody></table></div>";
-    body += &pagination(
-        "/users",
-        &data,
-        "Users without an enrolled email cannot sign into the GUI.",
-    );
     if !param(p, "id").is_empty() {
         let id = uid(p, "id")?;
         let user = b.get(&format!("/v1/users/{id}"))?;
-        body += "<section class=\"section\"><h2>Edit user</h2>";
-        body += &form(b, "update_user", user["version"].as_i64(), &[("user", &id)]);
+        body += "<section class=\"section\" id=\"edit-user\"><h2>Edit user</h2>";
+        body += &form(
+            b,
+            "update_user",
+            user["version"].as_i64(),
+            &[("user", &id), ("access", filter)],
+        );
         body += &input(
             "Display name",
             "display_name",
@@ -1287,7 +1364,7 @@ pub fn action(b: &Browser, p: &Params) -> Result<String> {
             path = format!("/v1/users/{user}");
             method = "PATCH";
             body = json!({"display_name":param(p,"display_name"),"email":param(p,"email"),"enabled":p.contains_key("enabled"),"service_admin":p.contains_key("service_admin")});
-            destination = "/users".into();
+            destination = format!("/users?access={}", user_access(param(p, "access")));
         }
         "add_key" => {
             let user = uid(p, "user")?;

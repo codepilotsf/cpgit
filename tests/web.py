@@ -160,7 +160,9 @@ def fixture(root,preview=False):
         s.acl(repo,[(member,'reader')]);html=regular.page('/repositories');assert 'Studio website' in html and 'Private ungranted' not in html
         listing=owner.page('/repositories');assert f'href="/browse?id={repo}"' in listing and 'class="repo-details"' in listing and 'href="/repositories?selected=' in listing
         assert 'Manage repository' in owner.page('/repositories?selected='+repo)
-        regular.request('GET','/users',expected=403);regular.request('GET','/status',expected=403);regular.request('GET',f'/repository?id={private}',expected=404)
+        regular.request('GET','/users',expected=403);regular.request('GET','/users?access=other',expected=403);regular.request('GET','/users?access=disabled',expected=403);regular.request('GET','/status',expected=403);regular.request('GET',f'/repository?id={private}',expected=404)
+        member_token=s.request('POST','/v1/tokens',{'user_id':member,'scopes':['read']})['token']
+        s.api('GET','/v1/users?access=other',token=member_token,expected=403);s.api('GET','/v1/users',token=member_token,expected=403)
         csrf=regular.csrf();regular.request('POST','/actions',{'csrf':csrf,'action':'create_user','display_name':'Escalation','email':'escalation@example.com'},expected=403)
         regular.request('POST','/actions',{'csrf':'bad','action':'create_user'},expected=403)
         s.acl(repo,[(member,'admin')]);html=regular.page('/repository?id='+repo);assert 'Save repository' in html
@@ -411,6 +413,80 @@ def fixture(root,preview=False):
         # moving repository identity, SSH keys, memberships, or API credentials.
         user=next(u for u in s.request('GET','/v1/users')['items'] if u['id']==member);s.request('PATCH','/v1/users/'+member,{'email':'changed@example.com'},version=user['version']);regular.request('GET','/keys',expected=303)
         regular.login('changed@example.com',smtp);user=next(u for u in s.request('GET','/v1/users')['items'] if u['id']==member);s.request('PATCH','/v1/users/'+member,{'enabled':False},version=user['version']);regular.request('GET','/repositories',expected=303)
+        # Users directory: default browser sign-ins, other access and disabled categories.
+        def user_row(html,name):
+            rows=[part.split('</tr>',1)[0] for part in html.split('<tr>')[1:]]
+            return next(part for part in rows if f'>{name}</a>' in part)
+        owner_id=s.request('GET','/v1/me')['id'];owner_name=s.request('GET','/v1/me')['display_name']
+        other_key,_,other_key_path=s.identity('Other SSH key')
+        other_public_key=other_key_path.with_suffix('.pub').read_text().strip()
+        other_token=s.request('POST','/v1/users',{'display_name':'Other API token'})['id']
+        other_token_secret=s.request('POST','/v1/tokens',{'user_id':other_token,'scopes':['read']})['token']
+        other_revoked=s.request('POST','/v1/users',{'display_name':'Other revoked token'})['id']
+        revoked_token_id=s.request('POST','/v1/tokens',{'user_id':other_revoked,'scopes':['read']})['id']
+        s.request('POST',f'/v1/tokens/{revoked_token_id}/revoke',{})
+        other_none=s.request('POST','/v1/users',{'display_name':'Other unconfigured'})['id']
+        disabled_plain=s.request('POST','/v1/users',{'display_name':'Disabled unconfigured'})['id']
+        s.request('PATCH','/v1/users/'+disabled_plain,{'enabled':False},version=1)
+        default_html=owner.page('/users')
+        assert '<a class="button" href="/users?access=browser" aria-current="page">Browser sign-ins (1)</a>' in default_html
+        assert 'Other access (4)' in default_html and 'Disabled (2)' in default_html
+        assert '<span class="badge">You</span>' in user_row(default_html,owner_name)
+        assert 'Regular member' not in default_html and 'Other SSH key' not in default_html and 'Disabled unconfigured' not in default_html
+        other_html=owner.page('/users?access=other')
+        assert '<a class="button" href="/users?access=other" aria-current="page">Other access (4)</a>' in other_html and 'Available access' in other_html
+        assert '<td>SSH key</td>' in user_row(other_html,'Other SSH key') and '<td>API token</td>' not in user_row(other_html,'Other SSH key')
+        assert '<td>API token</td>' in user_row(other_html,'Other API token') and '<td>SSH key</td>' not in user_row(other_html,'Other API token')
+        assert '<td>No credentials</td>' in user_row(other_html,'Other unconfigured')
+        assert '<td>No credentials</td>' in user_row(other_html,'Other revoked token')
+        assert other_token_secret not in other_html and other_public_key not in other_html
+        disabled_html=owner.page('/users?access=disabled')
+        assert '<a class="button" href="/users?access=disabled" aria-current="page">Disabled (2)</a>' in disabled_html
+        assert 'Regular member' in disabled_html and 'changed@example.com' in disabled_html and 'Disabled unconfigured' in disabled_html and 'Not enrolled' in disabled_html
+        assert '<span class="badge">You</span>' not in disabled_html and f'href="/users?access=disabled&amp;id={member}#edit-user"' in disabled_html
+        unknown_html=owner.page('/users?access=unknown')
+        assert 'Browser sign-ins (1)' in unknown_html and '<span class="badge">You</span>' in user_row(unknown_html,owner_name)
+        empty_html=owner.page('/users?access=disabled&after=zzzz')
+        assert 'No disabled accounts' in empty_html and '<a class="button" href="/users?access=disabled" aria-current="page">Disabled (2)</a>' in empty_html
+        edit_html=owner.page(f'/users?access=disabled&id={member}')
+        assert 'name="access" value="disabled"' in edit_html
+        head,_=owner.submit(edit_html,'update_user',display_name='Regular member edited')
+        assert head['location']=='/users?access=disabled'
+        assert 'Regular member edited' in owner.page('/users?access=disabled')
+        bulk_ids=[s.request('POST','/v1/users',{'display_name':f'Directory extra {n:03}'})['id'] for n in range(102)]
+        expected_other={other_key,other_token,other_revoked,other_none,*bulk_ids}
+        expected_all={owner_id,member,disabled_plain,*expected_other}
+        first_other=s.request('GET','/v1/users?access=other')
+        assert len(first_other['items'])==100 and first_other['next_after']
+        assert first_other['counts']=={'browser':1,'other':106,'disabled':2}
+        second_other=s.request('GET','/v1/users?access=other&after='+first_other['next_after'])
+        assert len(second_other['items'])==6 and second_other['next_after'] is None
+        other_rows=first_other['items']+second_other['items']
+        assert {u['id'] for u in other_rows}==expected_other and len(other_rows)==len(expected_other)
+        assert all(u['enabled'] and u['email'] is None and isinstance(u['has_ssh_key'],bool) and isinstance(u['has_api_token'],bool) for u in other_rows)
+        browser_api=s.request('GET','/v1/users?access=browser')
+        assert [u['id'] for u in browser_api['items']]==[owner_id] and browser_api['items'][0]['email']=='owner@example.com'
+        disabled_api=s.request('GET','/v1/users?access=disabled')['items']
+        assert {u['id']:u for u in disabled_api}[member]['email']=='changed@example.com'
+        assert {u['id']:u for u in disabled_api}[disabled_plain]['email'] is None
+        assert {u['id'] for u in disabled_api}=={member,disabled_plain}
+        all_users=[];after=''
+        while True:
+            page_data=s.request('GET','/v1/users'+(f'?after={after}' if after else ''))
+            all_users+=page_data['items']
+            if not page_data['next_after']:break
+            after=page_data['next_after']
+        assert {u['id'] for u in all_users}==expected_all and len(all_users)==len(expected_all)
+        assert all({'id','display_name','enabled','service_admin','version','email'} <= set(u) for u in all_users)
+        assert other_token_secret not in json.dumps(all_users) and other_public_key not in json.dumps(all_users)
+        s.api('GET','/v1/users?access=unknown',expected=422)
+        s.api('GET','/v1/users?access=',expected=422)
+        browser_ui=owner.page('/users')
+        assert 'Other access (106)' in browser_ui and '<span class="badge">You</span>' in user_row(browser_ui,owner_name)
+        other_ui=owner.page('/users?access=other')
+        assert f'href="/users?access=other&amp;after={first_other["next_after"]}"' in other_ui and 'Other access (106)' in other_ui
+        other_page2=owner.page('/users?access=other&after='+first_other['next_after'])
+        assert second_other['items'][0]['display_name'] in other_page2 and '<a class="button" href="/users?access=other" aria-current="page">Other access (106)</a>' in other_page2
         # Policy database and SMTP secrets never appear in rendered screens.
         for path in ['/repositories','/users','/keys','/operations','/audit','/storage','/settings']:
             html=owner.page(path);assert s.token not in html and str(root/'data/control') not in html

@@ -10,6 +10,13 @@ and audit. Regular users see permitted repositories and manage their own persona
 SSH keys. Current repository admins manage those repositories. Every browser
 request checks current policy; navigation visibility is not authorization.
 
+The **Users** page shows enabled accounts with email sign-in by default.
+**You** marks the current account. **Other access** lists enabled accounts
+without email sign-in and shows whether they have an unrevoked SSH key,
+a current API token, both or neither. **Disabled** lists inactive accounts.
+Each filter shows the total across all pages. Selecting an account takes you
+to its edit form. The selected filter stays in place across pages and edits.
+
 The Repositories page defaults to **Active**, with explicit Archived and Deleted
 filters and no All option. Provisioning/error remain internal operational states;
 inspect their work in Status/Operations. Search and state apply to the

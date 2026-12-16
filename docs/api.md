@@ -22,7 +22,7 @@ regular, private, and owned by the operator. `status`, `stage`, `download`, `ini
 | `GET /v1/health/live` | Process liveness; peer UID still required, bearer token optional. |
 | `GET /v1/health/ready` | Service-admin status; commits a bounded SQLite write probe and checks volume identity/control headroom. Storage safety is reported separately. |
 | `POST /v1/users` | Service admin: `display_name`, optional `email` for browser OTP enrollment. Returns stable local ID/version. |
-| `GET /v1/users?after=ID` | Service admin, up to 100 records. |
+| `GET /v1/users?after=ID&access=browser` | Service admin. Returns up to 100 users and total `counts` per category. Omit `access` for all users or filter before pagination with `browser` (enabled with email), `other` (enabled without email) or `disabled`. Invalid values return 422. Each record includes `has_ssh_key` and `has_api_token` for unrevoked keys and unexpired, unrevoked tokens. |
 | `PATCH /v1/users/ID` | Service admin: optional `display_name`, `enabled`, `service_admin`, `email`; expected version required. Self-disable/demotion is rejected. Email enrollment preserves the existing identity and revokes its browser sessions/codes. |
 | `GET /v1/users/ID` | Service admin: user metadata, enrolled email and version. |
 | `GET /v1/me` | Current caller ID, display name, effective service-admin status and user version. |
