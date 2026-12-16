@@ -1772,7 +1772,16 @@ fn diff_patch(patch: &str) -> String {
 }
 fn clone_url_group(repo: &Value) -> String {
     format!(
-        "<div class=\"clone-url-group\"><span class=\"help\">SSH clone URL</span><div class=\"clone-control\"><code class=\"clone\" id=\"clone-url\">{}</code><button type=\"button\" data-copy>Copy clone URL</button></div></div>",
+        r#"<div class="clone-control">
+            <code class="clone" id="clone-url">{}</code>
+            <button type="button" data-copy aria-label="Copy clone URL" title="Copy clone URL">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="5.5" y="5.5" width="9" height="9" rx="1.5"/>
+                    <path d="M10.5 3.5V3A1.5 1.5 0 0 0 9 1.5H3A1.5 1.5 0 0 0 1.5 3v6A1.5 1.5 0 0 0 3 10.5h.5"/>
+                </svg>
+            </button>
+            <span role="status"></span>
+        </div>"#,
         e(s(repo, "ssh_url"))
     )
 }
@@ -1815,7 +1824,7 @@ fn browse_toolbar(
         )
     });
     format!(
-        "<div class=\"repo-toolbar\"><div class=\"branch-picker\"><form method=\"get\" action=\"/browse\" class=\"branch-form\">{}{}<label for=\"branch-select\">Branch</label><select id=\"branch-select\" name=\"branch\">{options}</select><button type=\"submit\">Open branch</button></form>{}</div>{}</div>",
+        "<div class=\"repo-toolbar\"><div class=\"branch-picker\"><form method=\"get\" action=\"/browse\" class=\"branch-form\">{}{}<label for=\"branch-select\">Branch</label><select id=\"branch-select\" name=\"branch\" autocomplete=\"off\">{options}</select><noscript><button type=\"submit\">Switch</button></noscript></form>{}</div>{}</div>",
         hidden("id", id),
         if history {
             hidden("history", "true")

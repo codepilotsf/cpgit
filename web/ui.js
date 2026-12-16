@@ -1,11 +1,26 @@
 'use strict';
+const branchSelect = document.querySelector('#branch-select');
+branchSelect?.addEventListener('change', () => branchSelect.form.requestSubmit());
+
+let copyTimer;
+function copyFeedback(button, message) {
+  const status = button.closest('.clone-control')?.querySelector('[role=status]');
+  if (!status) {
+    button.textContent = message;
+    return;
+  }
+  status.textContent = message;
+  clearTimeout(copyTimer);
+  copyTimer = setTimeout(() => { status.textContent = ''; }, 2500);
+}
+
 document.addEventListener('click', async event => {
   const copy = event.target.closest('button[data-copy]');
   if (!copy) return;
   const target = copy.dataset.copyTarget ? document.querySelector(copy.dataset.copyTarget) : document.querySelector('#clone-url');
-  if (!target) { copy.textContent = 'Copy unavailable'; return; }
+  if (!target) { copyFeedback(copy, 'Copy unavailable'); return; }
   const value = 'value' in target ? target.value : target.textContent;
-  try { await navigator.clipboard.writeText(value); copy.textContent = 'Copied'; }
+  try { await navigator.clipboard.writeText(value); copyFeedback(copy, 'Copied'); }
   catch {
     // Select the original text, including Markdown formatting and line breaks.
     if (copy.dataset.copyTarget) {
@@ -24,7 +39,7 @@ document.addEventListener('click', async event => {
     } else {
       window.getSelection().selectAllChildren(target);
     }
-    copy.textContent = 'Copy selection manually';
+    copyFeedback(copy, 'Copy selection manually');
   }
 });
 const importForm = document.querySelector('#import-form');

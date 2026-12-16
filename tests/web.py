@@ -252,7 +252,9 @@ def fixture(root,preview=False):
         assert 'Read-only files, commits and repository settings.' not in page and 'Snapshot ' not in page and '<h2>Files</h2>' not in page
         assert 'aria-label="Breadcrumb"' not in page and 'Latest commit' in page and f'revision={oid}' in page
         assert '<div class="file-browser"><div class="commit-bar">' in page and 'class="file-list"' in page
-        assert 'Copy clone URL' in page and 'id="clone-url"' in page and 'Open branch' in page
+        assert 'id="branch-select"' in page and 'Open branch' not in page
+        assert 'id="clone-url"' in page and 'SSH clone URL' not in page
+        assert 'aria-label="Copy clone URL"' in page and '>Copy clone URL<' not in page
         assert '<svg class="file-icon"' in page and 'aria-label="Folder"' in page and 'aria-label="File"' in page
         assert page.index('>docs<') < page.index('>file-000.txt<')
         nested_href=f'/browse?id={imported}&amp;branch=main&amp;path='+urllib.parse.quote('dír/日本語 & %?#+.txt',safe='')
