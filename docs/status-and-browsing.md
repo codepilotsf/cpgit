@@ -58,9 +58,10 @@ backup timestamp because it cannot observe external storage or encryption keys.
 ## Repository browsing
 
 The Repositories list opens active and archived repository names directly on the
-**Code** tab; deleted and other repository names open their details. Each row
-keeps a **Details** link for the summary and management panel. Browsing shares
-**Code**, **Commits** and **Settings** tabs that preserve the selected branch,
+**Code** tab. Deleted and other repository names open their details. Service
+admins also have a **Details** link on each row for the summary panel. Members
+see a full-width list. Browsing shares **Code**, **Commits** and **Settings**
+(**Details** for readers and writers) tabs that preserve the selected branch,
 one compact repository heading with state and current access, and a slim branch
 toolbar. The copyable SSH clone URL appears at the repository root and is not
 repeated on nested paths, history, commit details or settings. Empty repositories

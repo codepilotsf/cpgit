@@ -20,8 +20,10 @@ choice for that site. The installed management service remains Rust/Axum.
 Service administrators manage the installation. Regular users manage their own
 SSH keys and see only repositories allowed by their current permissions.
 Repository administrators manage their permitted repositories. Accounts are
-created by administrators; browser sign-in uses email one-time codes, never
-passwords.
+created by administrators. New users can confirm a single-use invitation.
+Regular sign-in uses one-time email codes. Sessions last up to 30 days for
+all roles. Members access their repositories directly and manage personal
+keys from the account menu. The administration sidebar is for service admins.
 
 ## Product Purpose
 

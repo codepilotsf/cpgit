@@ -262,6 +262,19 @@ fn html(body: String) -> Response {
 fn redirect(path: &str) -> Response {
     (StatusCode::SEE_OTHER, [("location", path)]).into_response()
 }
+fn signed_in(cfg: &WebConfig, result: &Value) -> Result<Response> {
+    let mut res = redirect("/repositories");
+    set_cookie(
+        &mut res,
+        cfg,
+        "session",
+        result["session"].as_str().context("invalid session")?,
+        web_auth::SESSION_SECONDS,
+    );
+    set_cookie(&mut res, cfg, "challenge", "", 0);
+    set_cookie(&mut res, cfg, "login", "", 0);
+    Ok(res)
+}
 fn headers(mut res: Response) -> Response {
     for (key, value) in [
         (
@@ -459,14 +472,21 @@ fn route(
         );
         form = parse_form(body)?;
     }
-    if path == "/login" || path == "/login/verify" {
+    if matches!(
+        path,
+        "/login" | "/login/verify" | "/invite" | "/invite/preview" | "/invite/accept"
+    ) {
         let nonce = cookie(head, &cfg.cookie("login")).unwrap_or(crate::secret()?);
         if method != "POST" {
-            let mut res = html(pages::login(
-                &nonce,
-                cookie(head, &cfg.cookie("challenge")).is_some(),
-                false,
-            ));
+            let mut res = html(match path {
+                "/invite" => pages::invite(&nonce),
+                "/login" | "/login/verify" => pages::login(
+                    &nonce,
+                    cookie(head, &cfg.cookie("challenge")).is_some(),
+                    false,
+                ),
+                _ => bail!("not_found"),
+            });
             set_cookie(&mut res, &cfg, "login", &nonce, 3600);
             return Ok(res);
         }
@@ -475,14 +495,45 @@ fn route(
             Some(saved_nonce.as_str()) == form.get("csrf").map(String::as_str),
             "forbidden"
         );
-        let mut res;
+        if path == "/invite" {
+            bail!("not_found");
+        }
+        if path.starts_with("/invite/") {
+            let token = form.get("token").context("invalid_input")?;
+            ensure!(token.len() == 64, "invalid_input");
+            let result = rpc(
+                &cfg,
+                path,
+                &json!({
+                    "token":token,
+                    "previous_session":cookie(head,&cfg.cookie("session")),
+                }),
+            );
+            if path == "/invite/preview" {
+                return Ok(axum::Json(result?).into_response());
+            }
+            return match result {
+                Ok(value) => signed_in(&cfg, &value),
+                Err(e) if e.to_string().starts_with("service:401:") => Ok((
+                    StatusCode::UNAUTHORIZED,
+                    html(pages::access("Invitation unavailable",
+                        r#"<p>This invitation has expired or was already used.</p><a href="/login">Sign in with an email code</a>"#)),
+                ).into_response()),
+                Err(e) if e.to_string().starts_with("service:409:") => Ok((
+                    StatusCode::CONFLICT,
+                    html(pages::access("Already signed in",
+                        r#"<p>Sign out of your current account and reopen the invitation.</p><a href="/repositories">Back to repositories</a>"#)),
+                ).into_response()),
+                Err(e) => Err(e),
+            };
+        }
         if path == "/login" {
             let result = rpc(
                 &cfg,
                 "/login/request",
                 &json!({"email":form.get("email").context("invalid_input")?}),
             )?;
-            res = redirect("/login");
+            let mut res = redirect("/login");
             set_cookie(
                 &mut res,
                 &cfg,
@@ -490,6 +541,7 @@ fn route(
                 result["challenge"].as_str().context("invalid challenge")?,
                 600,
             );
+            return Ok(res);
         } else {
             let result = match rpc(
                 &cfg,
@@ -504,18 +556,8 @@ fn route(
                 }
                 Err(error) => return Err(error),
             };
-            res = redirect("/repositories");
-            set_cookie(
-                &mut res,
-                &cfg,
-                "session",
-                result["session"].as_str().context("invalid session")?,
-                web_auth::SESSION_SECONDS,
-            );
-            set_cookie(&mut res, &cfg, "challenge", "", 0);
-            set_cookie(&mut res, &cfg, "login", "", 0);
+            return signed_in(&cfg, &result);
         }
-        return Ok(res);
     }
     let Some(session) = cookie(head, &cfg.cookie("session")) else {
         return Ok(redirect("/login"));
@@ -801,7 +843,7 @@ mod tests {
             "HttpOnly",
             "SameSite=Lax",
             "Path=/",
-            "Max-Age=43200",
+            "Max-Age=2592000",
         ] {
             assert!(cookie.contains(required));
         }

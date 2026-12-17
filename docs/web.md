@@ -6,8 +6,11 @@ public management API. The daemon remains the source of permission and lifecycle
 truth. Browser access does not replace native Git/OpenSSH transport.
 
 Service admins manage accounts, repositories, memberships, storage and audit.
-Repository admins manage their repositories. Every request checks current
-permissions.
+Members land on a full-width repository list. Their account menu in the
+upper right contains **My SSH keys** and **Sign out**. Repository admins
+can track imports, exports and other work in **Settings** → **View repository
+jobs**. Service admins retain the sidebar and service-wide **Operations**
+page. Every request checks current permissions.
 
 **Users** lists enabled accounts. **You** marks the current account. The
 **Access** column shows the enrolled email address or, for accounts without
@@ -17,13 +20,16 @@ persists across pages and edits. Choose **Hide disabled users** to return to
 the default list.
 
 Select a name to edit an account, or **SSH keys** on its row to manage that
-user's keys. All signed-in users can open **My SSH keys** beside **Sign out**
-in the sidebar or mobile menu.
+user's keys. Service admins can open **My SSH keys** beside **Sign out** in
+the sidebar or mobile menu.
 
 **New user** opens a separate form. **Send invitation email** is off by
-default. If selected, the new user receives a link to the configured sign-in
-page, where they can request a fresh 10-minute code. The invitation itself
-contains no credentials. Creating a user grants no repository membership.
+default. If selected, the new user receives a private link valid once for
+one hour. Open **Accept invitation**, check the email address, then choose
+**Continue as [email]** to sign in without typing an address or code. If
+another account is signed in, sign out and reopen the link. An expired link
+or a browser without JavaScript can use the normal email code sign-in.
+Creating a user grants no repository membership.
 For an existing account, edit its email address instead of creating a duplicate.
 
 The Users page reports whether the mail server accepted the invitation.
@@ -195,7 +201,7 @@ Its only persistent writable state is the private certificate cache.
 
 The daemon creates `web.sock` mode `0660`, in the distinct web group, and checks
 SO_PEERCRED against the configured web UID. That endpoint accepts OTP requests,
-opaque browser sessions and scoped management requests. It does not create
+invitation previews and confirmations, opaque browser sessions and scoped management requests. It does not create
 operator tokens or accept bridge impersonation. The existing management socket
 stays mode `0600` and daemon-UID-only. A browser session credential is not an
 operator API token and cannot authenticate to that socket.
@@ -236,7 +242,9 @@ silently recreated account is available.
   A code hash includes the browser's random secret handle, which is not retained
   in plaintext in the database. No code or session secret appears in URLs, audit,
   templates or service logs.
-- Browser sessions last at most twelve hours and survive a normal daemon restart.
+- New browser sessions last up to 30 days for members and administrators.
+  Activity cannot extend that deadline. Existing sessions keep their original
+  expiry, and sessions survive a normal daemon restart. Sign out on shared devices.
   Reauthentication rotates the credential and revokes the previous browser session.
   Each request rechecks the enabled user, current user version, emergency deny and
   current repository role. Sign-out revokes that session.

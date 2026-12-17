@@ -24,8 +24,9 @@ use std::{
 use subtle::ConstantTimeEq;
 use tokio::sync::{Semaphore, SemaphorePermit};
 
-pub const SESSION_SECONDS: i64 = 12 * 3600;
+pub const SESSION_SECONDS: i64 = 30 * 24 * 3600;
 const OTP_SECONDS: i64 = 600;
+const INVITATION_SECONDS: i64 = 3600;
 const MAIL_WORKERS: usize = 4;
 static MAIL_SLOTS: Semaphore = Semaphore::const_new(MAIL_WORKERS);
 static INVITATION_SLOTS: Semaphore = Semaphore::const_new(MAIL_WORKERS - 1);
@@ -56,14 +57,15 @@ fn validate_public_origin(value: &str, development: bool) -> Result<String> {
     Ok(url.origin().ascii_serialization())
 }
 
-fn invitation_bodies(origin: &str) -> (String, String) {
-    let link = format!("{origin}/login");
+fn invitation_bodies(origin: &str, token: &str) -> (String, String) {
+    let link = format!("{origin}/invite#{token}");
     let escaped = crate::web::escape_html(&link);
     let host = crate::web::escape_html(origin.split_once("://").map_or(origin, |(_, host)| host));
-    let instructions = "Enter this email address to get a one-time sign-in code. The code is valid for 10 minutes.";
-    let note = "If you weren't expecting this invitation, ignore this email.";
-    let text =
-        format!("You're invited to cpgit.\n\nSign in at {link}\n\n{instructions}\n\n{note}\n");
+    let instructions = "Confirm your email address to open your repositories. This private link works once and expires in one hour.";
+    let note = "Please don't forward this link. If you weren't expecting this invitation, ignore this email.";
+    let text = format!(
+        "You're invited to cpgit.\n\n{instructions}\n\nAccept invitation: {link}\n\n{note}\n"
+    );
     let html = format!(
         r##"<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -77,7 +79,7 @@ fn invitation_bodies(origin: &str) -> (String, String) {
 <p style="margin:0 0 20px;font-size:15px;font-weight:600;color:#556274;overflow-wrap:anywhere">{host}</p>
 <h1 style="margin:0 0 12px;font-size:23px;line-height:1.3">You're invited to cpgit</h1>
 <p style="margin:0 0 20px;font-size:15px;line-height:1.5">{instructions}</p>
-<a href="{escaped}" style="display:inline-block;background-color:#245bd6;color:#fff;text-decoration:none;font-size:15px;font-weight:600;line-height:1.4;padding:11px 20px;border-radius:6px">Sign in</a>
+<a href="{escaped}" style="display:inline-block;background-color:#245bd6;color:#fff;text-decoration:none;font-size:15px;font-weight:600;line-height:1.4;padding:11px 20px;border-radius:6px">Accept invitation</a>
 <p style="margin:24px 0 0;font-size:13px;line-height:1.5;color:#556274">{note}</p>
 </td></tr></table>
 </td></tr></table>
@@ -85,8 +87,8 @@ fn invitation_bodies(origin: &str) -> (String, String) {
     );
     (text, html)
 }
-fn invitation_message(from: &str, address: &str, origin: &str) -> Result<Message> {
-    let (text, html) = invitation_bodies(origin);
+fn invitation_message(from: &str, address: &str, origin: &str, token: &str) -> Result<Message> {
+    let (text, html) = invitation_bodies(origin, token);
     Ok(Message::builder()
         .from(from.parse()?)
         .to(address.parse()?)
@@ -196,8 +198,8 @@ impl MailConfig {
         let message=Message::builder().from(self.from.parse()?).to(address.parse()?).subject("Your cpgit sign-in code").body(format!("Your cpgit sign-in code is {code}.\n\nIt expires in 10 minutes and works once. If you did not request this code, ignore this email.\n"))?;
         self.send(message)
     }
-    fn deliver_invitation(&self, address: &str, origin: &str) -> Result<()> {
-        self.send(invitation_message(&self.from, address, origin)?)
+    fn deliver_invitation(&self, address: &str, origin: &str, token: &str) -> Result<()> {
+        self.send(invitation_message(&self.from, address, origin, token)?)
     }
 }
 struct Challenge {
@@ -247,8 +249,10 @@ fn prepare(db: &Connection, email: &str) -> Result<Challenge> {
             break format!("{:08}", n % 100_000_000);
         }
     };
+    // Requesting a code does not prove mailbox access. Only a successful
+    // sign-in (or a policy change) should retire an outstanding invitation.
     db.execute(
-        "UPDATE web_challenges SET attempts=5 WHERE user_id=?",
+        "UPDATE web_challenges SET attempts=5 WHERE user_id=? AND code_hash!='invite'",
         [&user],
     )?;
     db.execute(
@@ -299,6 +303,15 @@ fn verify(db: &mut Connection, secret: &str, code: &str, previous: Option<&str>)
         tx.commit()?;
         bail!("unauthorized")
     }
+    issue_session(tx, &user, version, previous)
+}
+
+fn issue_session(
+    tx: rusqlite::Transaction<'_>,
+    user: &str,
+    version: i64,
+    previous: Option<&str>,
+) -> Result<String> {
     let session = crate::secret()?;
     if let Some(previous) = previous {
         tx.execute(
@@ -308,24 +321,96 @@ fn verify(db: &mut Connection, secret: &str, code: &str, previous: Option<&str>)
     }
     tx.execute(
         "UPDATE web_challenges SET attempts=5 WHERE user_id=?",
-        [&user],
+        [user],
     )?;
     tx.execute(
         "DELETE FROM web_sessions WHERE expires_at<?",
         [now() - 86400],
     )?;
-    tx.execute("INSERT INTO web_sessions(id_hash,user_id,user_version,expires_at,created_at) VALUES(?,?,?,?,?)",params![digest(session.as_bytes()),user,version,now()+SESSION_SECONDS,now()])?;
+    let created_at = now();
+    tx.execute(
+        "INSERT INTO web_sessions(id_hash,user_id,user_version,expires_at,created_at) VALUES(?,?,?,?,?)",
+        params![digest(session.as_bytes()),user,version,created_at + SESSION_SECONDS,created_at],
+    )?;
     store::audit(
         &tx,
-        &user,
+        user,
         "web.sign_in",
-        &user,
+        user,
         "completed",
         &id(),
         json!({}),
     )?;
     tx.commit()?;
     Ok(session)
+}
+
+// The invitation is a separate kind of challenge. Its lookup key cannot
+// collide with an OTP handle for the same secret. Account edits, sign-in and
+// offline recovery invalidate both via the existing attempts=5 fence.
+fn invitation_hash(token: &str) -> Result<String> {
+    ensure!(
+        token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit()),
+        "unauthorized"
+    );
+    Ok(digest(format!("invite:{token}").as_bytes()))
+}
+
+fn prepare_invitation(db: &Connection, user: &str) -> Result<String> {
+    let token = crate::secret()?;
+    db.execute(
+        "DELETE FROM web_challenges WHERE expires_at<?",
+        [now() - 86400],
+    )?;
+    let issued_at = now();
+    let inserted = db.execute(
+        "INSERT INTO web_challenges(id_hash,user_id,user_version,code_hash,expires_at,created_at)
+         SELECT ?,id,version,'invite',?,? FROM users WHERE id=? AND enabled=1",
+        params![
+            invitation_hash(&token)?,
+            issued_at + INVITATION_SECONDS,
+            issued_at,
+            user
+        ],
+    )?;
+    ensure!(inserted == 1, "unauthorized");
+    Ok(token)
+}
+
+fn invitation(
+    db: &mut Connection,
+    token: &str,
+    previous: Option<&str>,
+    accept: bool,
+) -> Result<Reply> {
+    let key = invitation_hash(token)?;
+    let tx = db.transaction()?;
+    let (user, version, email): (String, i64, String) = tx
+        .query_row(
+            "SELECT u.id,u.version,a.email FROM web_challenges c
+         JOIN users u ON u.id=c.user_id JOIN web_accounts a ON a.user_id=u.id
+         WHERE c.id_hash=? AND c.code_hash='invite' AND c.attempts=0 AND c.delivered=1
+         AND c.expires_at>? AND u.enabled=1 AND u.version=c.user_version",
+            params![key, now()],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?
+        .context("unauthorized")?;
+    ensure!(!store::denied(&tx, "user", &user)?, "unauthorized");
+    if let Some(session) = previous {
+        match caller(&tx, session) {
+            Ok(active) => ensure!(active.user_id == user, "conflict"),
+            Err(e) if e.to_string() == "unauthorized" => (),
+            Err(e) => return Err(e),
+        }
+    }
+    if !accept {
+        return Ok(Reply(200, json!({"email":email})));
+    }
+    // Validate and consume inside the same transaction as session creation
+    // and the sign-in audit. No session is issued on an audit failure.
+    let session = issue_session(tx, &user, version, previous)?;
+    Ok(Reply(200, json!({"session":session})))
 }
 pub fn csrf(session: &str) -> String {
     digest(format!("web-csrf:{session}").as_bytes())
@@ -414,6 +499,14 @@ pub fn dispatch(shared: &Shared, path: &str, body: &Value, peer_uid: u32) -> Res
         return create_user(shared, body);
     }
     let mut core = shared.lock().unwrap();
+    if matches!(path, "/invite/preview" | "/invite/accept") {
+        return invitation(
+            &mut core.db,
+            field(body, "token")?,
+            body["previous_session"].as_str(),
+            path == "/invite/accept",
+        );
+    }
     if path == "/login/verify" {
         return Ok(Reply(
             200,
@@ -524,14 +617,21 @@ fn create_user(shared: &Shared, body: &Value) -> Result<Reply> {
         &id(),
     )?;
     if let Some(origin) = origin {
+        let Ok(token) = field(&reply.1, "id").and_then(|user| prepare_invitation(&core.db, user))
+        else {
+            reply.1["invitation"] = json!("failed");
+            return Ok(reply);
+        };
         let mail_path = core.cfg.web_mail_file.clone();
         let development = core.cfg.development;
         drop(core);
         reply.1["invitation"] = json!(send_invitation(
+            shared.clone(),
             mail_path.as_deref(),
             development,
             recipient,
-            origin
+            origin,
+            token
         ));
     }
     Ok(reply)
@@ -544,10 +644,12 @@ fn invitation_permits() -> Option<(SemaphorePermit<'static>, SemaphorePermit<'st
 }
 
 fn send_invitation(
+    shared: Shared,
     path: Option<&Path>,
     development: bool,
     recipient: String,
     origin: String,
+    token: String,
 ) -> &'static str {
     let Some(permits) = invitation_permits() else {
         return "busy";
@@ -559,7 +661,17 @@ fn send_invitation(
     let (sender, receiver) = std::sync::mpsc::sync_channel(1);
     let worker = std::thread::Builder::new().spawn(move || {
         let _permits = permits;
-        let sent = mail.deliver_invitation(&recipient, &origin).is_ok();
+        // This worker can finish after the browser times out. Never revive an
+        // invitation superseded by a sign-in or enrollment change in flight.
+        let sent = mail.deliver_invitation(&recipient, &origin, &token).and_then(|()| {
+            let core = shared.lock().map_err(|_| anyhow::anyhow!("service unavailable"))?;
+            let changed = core.db.execute(
+                "UPDATE web_challenges SET delivered=1 WHERE id_hash=? AND attempts=0 AND expires_at>?",
+                params![invitation_hash(&token)?, now()],
+            )?;
+            ensure!(changed == 1, "invitation no longer valid");
+            Ok(())
+        }).is_ok();
         if !sent {
             eprintln!(
                 "gitsvc: invitation email delivery failed, check the private mail configuration"
@@ -769,6 +881,16 @@ mod tests {
         let (secret, code) = issued(core, email);
         verify(&mut core.db, &secret, &code, None).unwrap()
     }
+    fn assert_session_lifetime(db: &Connection, session: &str) {
+        let seconds: i64 = db
+            .query_row(
+                "SELECT expires_at-created_at FROM web_sessions WHERE id_hash=?",
+                [digest(session.as_bytes())],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(seconds, 30 * 86400);
+    }
     #[test]
     fn otp_is_single_use_hashed_and_expires() {
         let (_temp, mut core, _) = fixture();
@@ -780,6 +902,7 @@ mod tests {
         assert_ne!(stored, code);
         assert_ne!(stored, digest(code.as_bytes()));
         let session = verify(&mut core.db, &secret, &code, None).unwrap();
+        assert_session_lifetime(&core.db, &session);
         assert!(caller(&core.db, &session).unwrap().admin);
         assert!(store::authenticate(&core.db, &session).unwrap().is_none());
         assert!(verify(&mut core.db, &secret, &code, None).is_err());
@@ -978,6 +1101,84 @@ mod tests {
     }
 
     #[test]
+    fn invitation_is_single_use_and_independent_of_code_requests() {
+        let (_temp, mut core, user) = fixture();
+        let token = prepare_invitation(&core.db, &user).unwrap();
+        let stored: String = core
+            .db
+            .query_row(
+                "SELECT id_hash FROM web_challenges WHERE code_hash='invite'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_ne!(stored, token);
+        assert_ne!(stored, digest(token.as_bytes()));
+        assert!(invitation(&mut core.db, &token, None, false).is_err());
+        assert!(invitation(&mut core.db, &token, None, true).is_err());
+        core.db
+            .execute("UPDATE web_challenges SET delivered=1", [])
+            .unwrap();
+        let (secret, code) = issued(&core, "owner@example.com");
+        assert!(invitation(&mut core.db, &secret, None, true).is_err());
+        assert!(verify(&mut core.db, &token, &code, None).is_err());
+        for _ in 0..2 {
+            let preview = invitation(&mut core.db, &token, None, false).unwrap();
+            assert_eq!(preview.1, json!({"email":"owner@example.com"}));
+        }
+        core.db.execute_batch("CREATE TRIGGER fail_invite BEFORE INSERT ON audit_events WHEN NEW.action='web.sign_in' BEGIN SELECT RAISE(ABORT,'test'); END;").unwrap();
+        assert!(invitation(&mut core.db, &token, None, true).is_err());
+        assert_eq!(
+            core.db
+                .query_row("SELECT count(*) FROM web_sessions", [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        core.db.execute_batch("DROP TRIGGER fail_invite").unwrap();
+        let result = invitation(&mut core.db, &token, None, true).unwrap();
+        let session = field(&result.1, "session").unwrap();
+        assert_session_lifetime(&core.db, session);
+        assert_eq!(caller(&core.db, session).unwrap().user_id, user);
+        assert!(invitation(&mut core.db, &token, None, true).is_err());
+        assert!(invitation(&mut core.db, &token, None, false).is_err());
+        assert!(verify(&mut core.db, &secret, &code, None).is_err());
+        let second = prepare_invitation(&core.db, &user).unwrap();
+        core.db
+            .execute("UPDATE web_challenges SET delivered=1", [])
+            .unwrap();
+        login(&mut core, "owner@example.com");
+        assert!(invitation(&mut core.db, &second, None, true).is_err());
+    }
+
+    #[test]
+    fn invitation_rechecks_current_policy_when_confirmed() {
+        for change in [
+            "UPDATE web_challenges SET expires_at=unixepoch()",
+            "UPDATE users SET enabled=0",
+            "UPDATE users SET version=version+1",
+            "UPDATE web_challenges SET attempts=5",
+            "INSERT INTO emergency_denies(id,target_type,target_id,reason,actor,created_at) SELECT 'test','user',id,'test','service',unixepoch() FROM users",
+        ] {
+            let (_temp, mut core, user) = fixture();
+            let token = prepare_invitation(&core.db, &user).unwrap();
+            core.db
+                .execute("UPDATE web_challenges SET delivered=1", [])
+                .unwrap();
+            invitation(&mut core.db, &token, None, false).unwrap();
+            core.db.execute(change, []).unwrap();
+            assert!(
+                invitation(&mut core.db, &token, None, true).is_err(),
+                "{change}"
+            );
+            assert!(
+                invitation(&mut core.db, &token, None, false).is_err(),
+                "{change}"
+            );
+        }
+    }
+
+    #[test]
     fn invitation_origin_and_multipart_content_are_strict() {
         assert_eq!(
             validate_public_origin("https://git.example.test", false).unwrap(),
@@ -1004,10 +1205,12 @@ mod tests {
                 "{origin}"
             );
         }
+        let token = "a".repeat(64);
         let message = invitation_message(
             "cpgit@example.com",
             "person@example.com",
             "https://git.example.test",
+            &token,
         )
         .unwrap();
         let raw = String::from_utf8(message.formatted()).unwrap();
@@ -1016,18 +1219,20 @@ mod tests {
             "multipart/alternative",
             "text/plain",
             "text/html",
-            "https://git.example.test/login",
+            "https://git.example.test/invite#",
         ] {
             assert!(raw.contains(expected), "{expected}");
         }
         assert!(!raw.contains("<img"));
         assert!(!raw.contains('?'));
-        let (text, html) = invitation_bodies("https://git.example.test");
-        assert!(text.contains("https://git.example.test/login"));
-        assert!(text.contains("valid for 10 minutes"));
+        let (text, html) = invitation_bodies("https://git.example.test", &token);
+        assert!(text.contains(&format!("https://git.example.test/invite#{token}")));
+        assert!(text.contains("expires in one hour"));
         assert!(text.contains("ignore this email"));
-        assert!(html.contains("<a href=\"https://git.example.test/login\""));
+        assert!(html.contains(&format!(
+            "<a href=\"https://git.example.test/invite#{token}\""
+        )));
         assert!(html.contains("background-color:#245bd6"));
-        assert!(html.contains(">Sign in</a>"));
+        assert!(html.contains(">Accept invitation</a>"));
     }
 }

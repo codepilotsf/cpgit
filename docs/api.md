@@ -52,7 +52,7 @@ regular, private, and owned by the operator. `status`, `stage`, `download`, `ini
 | `POST /v1/uploads` | Admin/local CLI registration of an opaque `upload_id` and validated `manifest`; API never accepts a filesystem pathname or URL. |
 | `POST /v1/imports` | Admin: registered `upload_id`, optional `clone_name`, `quota_bytes`; imports into a new repository only. |
 | `GET /v1/operations/ID` | Authorized progress, status, bounded error code and artifact ID. |
-| `GET /v1/operations?after=ID` | Up to 100 scanned operations, filtered to current repository-admin/service-admin access; follow `next_after` through an empty filtered page. |
+| `GET /v1/operations?after=ID` | Up to 100 scanned operations, filtered to current repository-admin/service-admin access. Optional `repository_id=ID` requires management access and limits results to one repository before pagination. Follow `next_after` through an empty filtered page. |
 | `GET /v1/web-uploads?after=ID` | Service admin: that caller's retained browser uploads; excludes consumed inputs. |
 | `POST /v1/repositories/ID/maintenance` | Service admin: `mode` = `check` or `repack`; coordinated explicit job. No aggressive GC or prune. |
 | `POST /v1/emergency-denies` | Service admin: `target_type` (`user`, `key`, `repository`), `target_id`, `reason`. Deny only. |

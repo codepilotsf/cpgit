@@ -1,4 +1,46 @@
 'use strict';
+const inviteForm = document.querySelector('#invite-form');
+if (inviteForm) previewInvitation(inviteForm);
+
+async function previewInvitation(form) {
+  const token = location.hash.slice(1);
+  history.replaceState(null, '', '/invite');
+  const status = document.querySelector('#invite-status');
+  const fallback = document.querySelector('#invite-fallback');
+  const unavailable = 'This invitation is invalid, has expired or was already used.';
+  if (!/^[a-f0-9]{64}$/.test(token)) {
+    status.textContent = unavailable;
+    return;
+  }
+  status.textContent = 'Checking your invitation…';
+  try {
+    const response = await fetch('/invite/preview', {
+      method: 'POST',
+      body: new URLSearchParams({csrf: form.elements.csrf.value, token})
+    });
+    if (response.status === 409) {
+      status.textContent = 'You’re signed in to another account. Sign out and reopen the invitation.';
+      fallback.href = '/repositories';
+      fallback.textContent = 'Back to repositories';
+      return;
+    }
+    if (response.status === 401) {
+      status.textContent = unavailable;
+      return;
+    }
+    if (!response.ok) throw new Error();
+    const {email} = await response.json();
+    const button = form.querySelector('button');
+    status.textContent = 'Check that this is your email address. You’ll stay signed in for up to 30 days.';
+    button.textContent = 'Continue as ' + email;
+    form.addEventListener('formdata', event => event.formData.set('token', token));
+    button.disabled = false;
+    form.hidden = false;
+  } catch {
+    status.textContent = 'We couldn’t check this invitation. Reopen it from your email or sign in with a code.';
+  }
+}
+
 const branchSelect = document.querySelector('#branch-select');
 branchSelect?.addEventListener('change', () => branchSelect.form.requestSubmit());
 
@@ -135,4 +177,17 @@ if (window.zjax && document.querySelector('#repository-filters')) {
       }
     }
   };
+}
+
+const accountMenu = document.querySelector('details.account-menu');
+if (accountMenu) {
+  document.addEventListener('click', event => {
+    if (!accountMenu.contains(event.target)) accountMenu.open = false;
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && accountMenu.open) {
+      accountMenu.open = false;
+      accountMenu.querySelector('summary').focus();
+    }
+  });
 }

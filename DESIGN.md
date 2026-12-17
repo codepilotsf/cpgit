@@ -289,7 +289,11 @@ Use white fields, the Field Stroke border, field corners and (10px 12px) padding
 
 ### Navigation
 
-Desktop navigation is a vertical list with (11px 13px) item padding and (14px) text. Current links have `aria-current="page"`, a pale selected fill and weight (650). Hover uses Quiet Hover. On small screens, native details/summary exposes the links and sign-out control. The skip link becomes visible when focused.
+Service admins use the desktop navigation rail with (11px 13px) item padding and (14px) text. Current links have `aria-current="page"`, a pale selected fill and weight (650). Hover uses Quiet Hover. On small screens, native details/summary exposes the administrative links and sign-out control. The skip link becomes visible when focused.
+
+Members have a full-width repository list and a compact header. The cpgit
+wordmark returns to Repositories. A native disclosure under the user's name
+contains **My SSH keys** and **Sign out** on desktop and mobile.
 
 ### Repository table and summary
 
@@ -297,7 +301,8 @@ Table headers use muted compact labels. Body rows have generous vertical padding
 
 ### Repository browsing
 
-Repository sections share **Code**, **Commits** and **Settings** tabs with an
+Repository sections share **Code**, **Commits** and **Settings** tabs
+(**Details** for readers and writers) with an
 underline current destination and the selected branch preserved across tabs.
 Repository pages use one compact heading with state and access, a slim branch
 toolbar, and the copyable SSH clone URL only at the repository root. Root

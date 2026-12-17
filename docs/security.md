@@ -15,10 +15,24 @@ can request an invitation while creating a user in the browser. The daemon
 checks the session and CSRF token, commits the account and sends the invitation
 to the enrolled email address. The web process supplies its configured public
 origin. The daemon validates its syntax and requires HTTPS except for loopback
-development. The message links to `/login` without a query string, code or
-token. The recipient requests a browser-bound code as usual. Browser sessions are separate from API tokens, expire
-absolutely, and recheck current enabled/version, deny and repository policy. User
-changes invalidate prior sessions and codes.
+development. Treat the invite as a sign-in credential. Anyone with a copy
+can use it until it expires after one hour or the account signs in.
+Disable email link tracking and avoid forwarding or logging invitations.
+
+The daemon stores a domain-separated digest of the random 256-bit token in
+the existing challenge table. The email places the token in a URL fragment,
+outside the HTTP request target. Local JavaScript clears the fragment and
+posts the token to preview the account email. Only an explicit confirmation
+submits the acceptance form. Both POSTs require the configured origin and
+login nonce. Opening or previewing the link cannot issue a session.
+The daemon checks delivery, expiry, account version, enrollment, enabled
+status and emergency denies again on acceptance. It invalidates outstanding
+challenges and creates the audited session in a single transaction.
+Recovery invalidates outstanding invitations along with one-time codes.
+
+Browser sessions are separate from API tokens and expire 30 days after
+sign-in for every role. They recheck current enabled/version, deny and
+repository policy. User changes invalidate prior sessions and challenges.
 The restricted web interface excludes operator-token creation and bridge actor
 impersonation; ordinary management mutations retain their existing transaction,
 version, idempotency and audit checks.

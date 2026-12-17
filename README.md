@@ -198,9 +198,14 @@ target acceptance checks.
    To serve Git and administration together on port 22, see
    [shared SSH on port 22](docs/operations.md#shared-ssh-on-port-22).
 5. **Invite your team** from **Users** → **New user**. Enter a name and email
-   address. Select **Send invitation email** to send a link to the sign-in
-   page, where the recipient can request a one-time code. Assign **Reader**,
-   **Writer**, or **Repository admin** roles on each repository separately.
+   address. Select **Send invitation email** for a private, single-use link
+   that expires in one hour. The recipient selects **Continue as [email]**
+   to sign in. Assign **Reader**, **Writer**, or **Repository admin** roles
+   on each repository separately.
+
+Members land on **Repositories**. Open the account menu in the upper right
+for **My SSH keys** and **Sign out**. Browser sessions last up to 30 days
+for everyone, including service administrators. Sign out on shared devices.
 
 ---
 

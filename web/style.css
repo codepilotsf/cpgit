@@ -132,3 +132,30 @@
   .user-directory td:nth-child(4){grid-area:1/2;text-align:right}
   .user-directory td:last-child{text-align:right}
 }
+
+/* Account access and member navigation */
+#invite-form[hidden]{display:none}
+#invite-form button{display:block;overflow-wrap:anywhere;text-wrap:balance;padding-inline:10px;font-size:14px}
+#invite-form + .help{margin-top:20px}
+.member-header{border-bottom:1px solid var(--line)}
+.member-title{margin-bottom:22px}
+.member-header .topbar{max-width:1600px;margin:auto;border:0;padding-block:12px}
+.member-header .brand{padding:0}
+.account-menu{position:relative;min-width:0;font-size:14px}
+.account-menu summary{display:flex;align-items:center;gap:10px;cursor:pointer;padding:8px 10px;border-radius:6px;font-weight:550;list-style:none}
+.account-menu summary::-webkit-details-marker{display:none}
+.account-menu summary:hover,.account-menu[open] summary{background:var(--rail)}
+.account-menu summary span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.account-menu summary::after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);flex:none;margin:-3px 2px 0 0}
+.account-menu .identity-actions{position:absolute;z-index:10;right:0;top:calc(100% + 5px);display:grid;gap:0;width:min(196px,85vw);padding:5px;background:var(--ground);border:1px solid var(--line);border-radius:var(--radius)}
+.account-menu .identity-actions :is(a,button){width:100%;text-align:left;display:block;font-size:14px;font-weight:500;text-decoration:none;line-height:1.5;border:0;padding:10px 12px;border-radius:5px;color:var(--ink)}
+.account-menu .identity-actions :is(a,button):hover{background:var(--rail)}
+.member-repos table{table-layout:fixed}
+.member-repos th:first-child{width:55%}
+.member-repos td{overflow-wrap:anywhere}
+.member-repos :is(th,td):last-child{width:18%;text-align:right}
+@media(max-width:640px){
+  .member-repos :is(th,td):nth-child(2){display:none}
+  .member-repos :is(th,td):first-child{width:auto;padding-left:0}
+  .member-repos :is(th,td):last-child{width:90px;padding-right:0}
+}

@@ -495,12 +495,17 @@ fn read(core: &mut Core, caller: &Caller, parts: &[&str], query: &str) -> Result
         }
         ["v1", "operations"] => {
             let status = page(query, "status").unwrap_or_default();
+            let repository = page(query, "repository_id");
+            if let Some(repo) = &repository {
+                ensure!(crate::valid_id(repo), "invalid_input");
+                core.caller_access(caller, repo, true)?;
+            }
             ensure!(
                 ["", "pending", "running", "completed", "failed"].contains(&status.as_str()),
                 "invalid_input"
             );
-            let mut stmt=core.db.prepare("SELECT id,kind,repository_id,phase,status,error,updated_at FROM operations WHERE id>? AND (?='' OR status=?) ORDER BY id LIMIT 101")?;
-            let rows=stmt.query_map(params![page(query,"after").unwrap_or_default(),status,status],|r|Ok(json!({"id":r.get::<_,String>(0)?,"kind":r.get::<_,String>(1)?,"repository_id":r.get::<_,Option<String>>(2)?,"phase":r.get::<_,String>(3)?,"status":r.get::<_,String>(4)?,"error":r.get::<_,Option<String>>(5)?,"updated_at":r.get::<_,i64>(6)?})))?.collect::<std::result::Result<Vec<_>,_>>()?;
+            let mut stmt=core.db.prepare("SELECT id,kind,repository_id,phase,status,error,updated_at FROM operations WHERE id>?1 AND (?2='' OR status=?2) AND (?3 IS NULL OR repository_id=?3) ORDER BY id LIMIT 101")?;
+            let rows=stmt.query_map(params![page(query,"after").unwrap_or_default(),status,repository],|r|Ok(json!({"id":r.get::<_,String>(0)?,"kind":r.get::<_,String>(1)?,"repository_id":r.get::<_,Option<String>>(2)?,"phase":r.get::<_,String>(3)?,"status":r.get::<_,String>(4)?,"error":r.get::<_,Option<String>>(5)?,"updated_at":r.get::<_,i64>(6)?})))?.collect::<std::result::Result<Vec<_>,_>>()?;
             let next = if rows.len() > 100 {
                 rows.get(99).map(|v| v["id"].clone())
             } else {

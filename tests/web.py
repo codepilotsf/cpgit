@@ -183,8 +183,8 @@ def fixture(root,preview=False):
         assert head['location']=='/users?notice=created' and 'User created.' in owner.page(head['location'])
         assert smtp.messages_for('member@example.com')==[]
         member=next(u['id'] for u in s.request('GET','/v1/users')['items'] if u['display_name']=='Regular member')
-        # Checked invitation email is multipart, carries only the configured /login link,
-        # and the invited account can still complete the normal fresh-code sign-in.
+        # Only the email carries the invitation secret, in a fragment that stays
+        # out of GET requests. Previewing the invitation cannot consume it.
         head,_=owner.submit(owner.page('/users/new'),'create_user',display_name='Invited member',email='Invited@Example.com',invite='on')
         assert head['location']=='/users?notice=invitation_sent'
         assert 'Invitation email accepted for delivery.' in owner.page(head['location'])
@@ -196,17 +196,51 @@ def fixture(root,preview=False):
         parts=list(parsed.iter_parts())
         assert [part.get_content_type() for part in parts]==['text/plain','text/html']
         invite_text,invite_html=parts[0].get_content(),parts[1].get_content()
-        assert 'valid for 10 minutes' in invite_text and 'ignore this email' in invite_text
-        assert 'Enter this email address' in invite_html and 'ignore this email' in invite_html
+        assert 'expires in one hour' in invite_text and 'ignore this email' in invite_text
+        assert 'works once' in invite_html and 'ignore this email' in invite_html
         invite_links=re.findall(r'https?://[^\s"<]+',invite_text+' '+invite_html)
-        assert invite_links==[owner.origin+'/login']*2,invite_links
-        assert invite_html.count('background-color:#245bd6')==1 and invite_html.count('>Sign in</a>')==1
+        assert len(invite_links)==2 and invite_links[0]==invite_links[1]
+        link,token=invite_links[0].split('#')
+        assert link==owner.origin+'/invite' and re.fullmatch('[0-9a-f]{64}',token)
+        assert token not in head['location'] and token not in owner.page(head['location'])
+        assert invite_html.count('background-color:#245bd6')==1 and invite_html.count('>Accept invitation</a>')==1
         assert '<img' not in invite_html and 'Invited member' not in invited_raw[0] and 'invited@example.com' not in invite_text+invite_html
         invited_id=next(u['id'] for u in s.request('GET','/v1/users?access=browser')['items'] if u['email']=='invited@example.com')
         duplicate=Forms(owner.page('/users/new')).find('create_user')
         owner.request('POST','/actions',{**duplicate['fields'],'display_name':'Duplicate','email':'invited@example.com','invite':'on'},expected=409)
         assert smtp.messages_for('invited@example.com')==invited_raw
-        invited=Browser(port);invited.login('invited@example.com',smtp)
+        invited=Browser(port)
+        invited.request('HEAD','/invite')
+        invited.request('GET','/invite/accept',expected=404)
+        assert not any(k.endswith('-session') for k in invited.cookies)
+        def invite_fields(browser):
+            html=browser.page('/invite')
+            assert token not in html and 'invited@example.com' not in html
+            return {**Forms(html).find('/invite/accept')['fields'],'token':token}
+        other_account=invite_fields(owner)
+        invite_form=invite_fields(invited)
+        for url in ('/invite/preview','/invite/accept'):
+            owner.request('POST',url,other_account,expected=409)
+            invited.request('POST',url,{**invite_form,'csrf':'wrong'},expected=403)
+            invited.request('POST',url,invite_form,headers={'Origin':'https://other.example'},expected=403)
+            invited.request('POST',url,{**invite_form,'token':'0'*64},expected=401)
+        assert 'New user' in owner.page('/users')
+        scanner=Browser(port);scanned=invite_fields(scanner)
+        for browser,fields in [(scanner,scanned),(invited,invite_form)]:
+            response,data=browser.request('POST','/invite/preview',fields)
+            assert response['cache-control']=='no-store'
+            assert json.loads(data)=={'email':'invited@example.com'}
+            assert not any(k.endswith('-session') for k in browser.cookies)
+        accepted,_=invited.request('POST','/invite/accept',invite_form,expected=303)
+        assert accepted['location']=='/repositories' and any(k.endswith('-session') for k in invited.cookies)
+        assert smtp.messages_for('invited@example.com')==invited_raw
+        scanner.request('POST','/invite/accept',scanned,expected=401)
+        scanner.request('POST','/invite/preview',scanned,expected=401)
+        scanner.request('GET','/repositories',expected=303)
+        landing=invited.page('/repositories')
+        assert 'Studio website' not in landing and 'Repositories' in landing
+        assert 'Continue to the next page' not in landing
+        invited.login('invited@example.com',smtp)
         assert 'Studio website' not in invited.page('/repositories') and 'Repositories' in invited.page('/repositories')
         # Mail failure preserves the new account and redirects to an explicit notice.
         smtp.fail_all=True
@@ -226,9 +260,13 @@ def fixture(root,preview=False):
             match=re.search(r'<nav aria-label="'+label+r'">(.*?)</nav>',html,re.S)
             assert match,label
             return match.group(1)
-        assert 'href="/keys"' not in nav_html(html,'Main navigation') and 'href="/keys"' not in nav_html(html,'Mobile navigation')
-        assert html.count('<a href="/keys">My SSH keys</a>')==2
+        assert 'class="rail"' not in html and 'class="mobile-nav"' not in html and 'href="/operations"' not in html
+        assert 'class="account-menu"' in html and html.count('<a href="/keys">My SSH keys</a>')==1
+        assert 'href="/operations"' in nav_html(users_page,'Main navigation')
+        assert 'href="/operations"' in nav_html(users_page,'Mobile navigation')
         s.acl(repo,[(member,'reader')]);html=regular.page('/repositories');assert 'Studio website' in html and 'Private ungranted' not in html
+        assert 'member-repos' in html and 'id="repository-summary"' not in html
+        regular.request('GET','/operations?repository='+repo,expected=404)
         listing=owner.page('/repositories');assert f'href="/browse?id={repo}"' in listing and 'class="repo-details"' in listing and 'href="/repositories?selected=' in listing
         assert 'Manage repository' in owner.page('/repositories?selected='+repo)
         regular.request('GET','/users',expected=403);regular.request('GET','/users?include_disabled=true',expected=403);regular.request('GET','/users/new',expected=403);regular.request('GET','/users?access=other',expected=403);regular.request('GET','/users?access=disabled',expected=403);regular.request('GET','/status',expected=403);regular.request('GET',f'/repository?id={private}',expected=404)
@@ -237,6 +275,13 @@ def fixture(root,preview=False):
         csrf=regular.csrf();regular.request('POST','/actions',{'csrf':csrf,'action':'create_user','display_name':'Escalation','email':'escalation@example.com'},expected=403)
         regular.request('POST','/actions',{'csrf':'bad','action':'create_user'},expected=403)
         s.acl(repo,[(member,'admin')]);html=regular.page('/repository?id='+repo);assert 'Save repository' in html
+        assert f'href="/operations?repository={repo}"' in html and '>Settings</a>' in html
+        jobs=regular.page('/operations?repository='+repo)
+        assert 'Jobs for Studio website' in jobs and f'href="/operation?id={op}"' in jobs
+        assert f'href="/operations?repository={repo}&amp;status=failed"' in jobs
+        assert f'href="/operation?id={op}"' not in regular.page('/operations?repository='+repo+'&status=failed')
+        assert {row['repository_id'] for row in s.request('GET','/v1/operations?repository_id='+repo)['items']}=={repo}
+        regular.request('GET','/operations?repository='+private,expected=404)
         regular.request('GET',f'/confirm?action=purge&repository={repo}',expected=403)
         regular.request('POST','/actions',{'csrf':regular.csrf(),'action':'update_user','user':member,'version':'1','service_admin':'on'},expected=403)
         assert 'No commits yet' in regular.page('/browse?id='+repo)
@@ -326,7 +371,8 @@ def fixture(root,preview=False):
         assert '<script>window.pwned' not in page and '<img ' not in page and '<iframe' not in page and 'href="javascript:' not in page
         assert 'href="https://example.com/docs"' in page and 'href="http://example.com/plain"' in page
         assert 'href="//example.com' not in page and 'src="https://example.com/pixel.png' not in page
-        assert 'aria-label="Repository sections"' in page and '>Code</a>' in page and '>Commits</a>' in page and '>Settings</a>' in page
+        assert 'aria-label="Repository sections"' in page and '>Code</a>' in page and '>Commits</a>' in page and '>Settings</a>' not in page
+        assert '>Details</a>' in page and 'class="account-menu"' in page
         assert 'class="heading repo-heading"' in page and 'class="repo-meta"' in page and 'Your access: <strong>reader</strong>' in page
         assert 'Read-only files, commits and repository settings.' not in page and 'Snapshot ' not in page and '<h2>Files</h2>' not in page
         assert 'aria-label="Breadcrumb"' not in page and 'Latest commit' in page and f'revision={oid}' in page
@@ -417,7 +463,8 @@ def fixture(root,preview=False):
         regular.request('GET','/browse?id='+imported+'&revision=HEAD',expected=422)
         regular.request('GET','/browse?id='+private,expected=404)
         settings_page=regular.page('/repository?id='+imported)
-        assert 'aria-label="Repository sections"' in settings_page and 'aria-current="page">Settings</a>' in settings_page
+        assert 'aria-label="Repository sections"' in settings_page and 'aria-current="page">Details</a>' in settings_page
+        assert 'View repository jobs' not in settings_page and 'Save repository' not in settings_page
         assert 'class="heading repo-heading"' in settings_page and 'Repository settings, access and lifecycle.' not in settings_page
         assert 'id="clone-url"' not in settings_page and 'Copy clone URL' not in settings_page
         assert 'Default branch' in settings_page

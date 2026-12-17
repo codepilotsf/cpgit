@@ -42,7 +42,7 @@ vulnerabilities or acceptance of a live deployment.
   Login returns the same response for absent/disabled/throttled accounts.
 - **Sessions:** random credentials rotate after authentication; a successful
   reauthentication now revokes the previous session cookie in the same SQL
-  transaction. Absolute lifetime is twelve hours. Logout, account version/email
+  transaction. New sessions expire after 30 days. Logout, account version/email
   edits, disable and emergency denies invalidate access. Disaster recovery
   invalidates restored sessions/codes. Production cookies remain host-only
   `__Host-`, Secure, HttpOnly, SameSite=Lax, Path=/, with Max-Age. Development
@@ -52,8 +52,10 @@ vulnerabilities or acceptance of a live deployment.
   session-derived CSRF. Login uses a separate random cookie/form nonce. The
   private backend independently checks mutation CSRF. Forwarded headers cannot
   choose origin or authority. Duplicate form fields/cookies fail closed.
-- **Content and secrets:** no credentials in URLs, browser storage or audit;
-  no-store responses, restrictive CSP and escaped policy values. Native errors
+- **Content and secrets:** Single-use invitations carry a private token in a
+  fragment that the browser removes before preview. The HTTP request target,
+  local storage and audit records contain no tokens. Responses use
+  no-store caching, restrictive CSP and escaped policy values. Native errors
   are mapped to bounded error codes, without filesystem paths/native stderr.
   CommonMark output omits raw HTML and passes through maintained Ammonia HTML
   sanitization; active tags, styles/IDs and images are excluded. Relative

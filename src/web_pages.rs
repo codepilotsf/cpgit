@@ -187,6 +187,20 @@ pub fn access(title: &str, body: &str) -> String {
         ),
     )
 }
+pub fn invite(csrf: &str) -> String {
+    access(
+        "Accept invitation",
+        &format!(
+            r#"<p class="muted" id="invite-status" role="status"><noscript>Enable JavaScript to accept this invitation, or sign in with a code.</noscript></p>
+            <form id="invite-form" class="form" method="post" action="/invite/accept" hidden>
+                {}
+                <button class="primary" type="submit" disabled>Continue</button>
+            </form>
+            <p class="help"><a href="/login" id="invite-fallback">Sign in with an email code</a></p>"#,
+            hidden("csrf", csrf)
+        ),
+    )
+}
 pub fn login(csrf: &str, challenge: bool, invalid: bool) -> String {
     let body = if challenge {
         format!(
@@ -195,7 +209,7 @@ pub fn login(csrf: &str, challenge: bool, invalid: bool) -> String {
         )
     } else {
         format!(
-            "<p class=\"muted\">Use your registered email address. We’ll send a one-time sign-in code.</p>{}<p class=\"help\">Accounts are created by your administrator. Ask them to enroll your email if you do not yet have access.</p>",
+            "<p class=\"muted\">Use your registered email address. We’ll send a one-time sign-in code.</p>{}<p class=\"help\">You’ll stay signed in for up to 30 days. Sign out when you finish on a shared device.</p>",
             email_form(csrf)
         )
     };
@@ -222,19 +236,34 @@ fn email_form(csrf: &str) -> String {
     )
 }
 fn shell(b: &Browser, title: &str, current: &str, body: &str) -> String {
-    let mut links = vec![
+    let signout = format!(
+        "<form method=\"post\" action=\"/logout\">{}<button type=\"submit\">Sign out</button></form>",
+        hidden("csrf", &crate::web_auth::csrf(&b.session))
+    );
+    let account =
+        format!("<div class=\"identity-actions\"><a href=\"/keys\">My SSH keys</a>{signout}</div>");
+    let name = e(s(&b.info, "display_name"));
+    if !b.admin() {
+        return document(
+            title,
+            &format!(
+                r##"<a class="skip" href="#main">Skip to content</a>
+                <header class="member-header"><div class="topbar">
+                    <a class="brand" href="/repositories" aria-label="cpgit, all repositories">cpgit</a>
+                    <details class="account-menu"><summary><span>{name}</span></summary>{account}</details>
+                </div></header><main id="main">{body}</main>"##
+            ),
+        );
+    }
+    let links = [
         ("/repositories", "Repositories"),
         ("/operations", "Operations"),
+        ("/status", "Status"),
+        ("/users", "Users"),
+        ("/audit", "Audit log"),
+        ("/storage", "Storage"),
+        ("/settings", "Settings"),
     ];
-    if b.admin() {
-        links.extend([
-            ("/status", "Status"),
-            ("/users", "Users"),
-            ("/audit", "Audit log"),
-            ("/storage", "Storage"),
-            ("/settings", "Settings"),
-        ]);
-    }
     let nav = links
         .iter()
         .map(|(p, label)| {
@@ -248,18 +277,12 @@ fn shell(b: &Browser, title: &str, current: &str, body: &str) -> String {
             )
         })
         .collect::<String>();
-    let signout = format!(
-        "<form method=\"post\" action=\"/logout\">{}<button type=\"submit\">Sign out</button></form>",
-        hidden("csrf", &crate::web_auth::csrf(&b.session))
-    );
-    let account =
-        format!("<div class=\"identity-actions\"><a href=\"/keys\">My SSH keys</a>{signout}</div>");
     document(
         title,
         &format!(
             "<a class=\"skip\" href=\"#main\">Skip to content</a><div class=\"app\"><aside class=\"rail\"><a class=\"brand\" href=\"/repositories\">cpgit</a><nav aria-label=\"Main navigation\">{nav}</nav><div class=\"identity\">{}<span>{}</span>{account}</div></aside><div><details class=\"mobile-nav\"><summary>cpgit · Navigation</summary><nav aria-label=\"Mobile navigation\">{nav}</nav>{account}</details><header class=\"topbar\"><strong>{}</strong><small>Private Git hosting</small></header><main id=\"main\">{body}</main></div></div>",
-            e(s(&b.info, "display_name")),
-            if b.admin() { "Service admin" } else { "Member" },
+            name,
+            "Service admin",
             e(&b.cfg.authority().unwrap_or_default())
         ),
     )
@@ -295,11 +318,15 @@ fn repositories(b: &Browser, p: &Params) -> Result<String> {
     } else {
         String::new()
     };
-    let mut body = heading(
-        "Repositories",
-        "Manage repositories and the people who can access them.",
-        &actions,
-    );
+    let mut body = if b.admin() {
+        heading(
+            "Repositories",
+            "Manage repositories and the people who can access them.",
+            &actions,
+        )
+    } else {
+        "<h1 class=\"member-title\">Repositories</h1>".to_owned()
+    };
     let search = param(p, "search");
     let needle = search.to_lowercase();
     let state = match param(p, "state") {
@@ -357,7 +384,11 @@ fn repositories(b: &Browser, p: &Params) -> Result<String> {
             &actions,
         )
     } else {
-        body += "<div class=\"split\"><div><div class=\"table-scroll\"><table><thead><tr><th>Repository</th><th>State</th><th>Your role</th><th>Storage</th></tr></thead><tbody>";
+        body += if b.admin() {
+            "<div class=\"split\"><div><div class=\"table-scroll\"><table><thead><tr><th>Repository</th><th>State</th><th>Your role</th><th>Storage</th></tr></thead><tbody>"
+        } else {
+            "<div class=\"table-scroll member-repos\"><table><thead><tr><th>Repository</th><th>Default branch</th><th>Your role</th></tr></thead><tbody>"
+        };
         for repo in filtered {
             let id = s(repo, "id");
             let state = s(repo, "state");
@@ -366,6 +397,17 @@ fn repositories(b: &Browser, p: &Params) -> Result<String> {
             } else {
                 format!("/repository?id={}", q(id))
             };
+            if !b.admin() {
+                body += &format!(
+                    r#"<tr><td><a class="repo" href="{}">{}</a><small>{}.git</small></td><td class="code">{}</td><td>{}</td></tr>"#,
+                    e(&direct),
+                    e(s(repo, "name")),
+                    e(s(repo, "clone_name")),
+                    e(s(repo, "default_branch")),
+                    e(s(repo, "role")),
+                );
+                continue;
+            }
             body += &format!(
                 "<tr class=\"{}\"><td><a class=\"repo\" href=\"{}\">{}</a><small>{}.git</small><a class=\"repo-details\" href=\"/repositories?selected={}&amp;after={}&amp;search={}&amp;state={}\">Details</a></td><td>{}</td><td>{}</td><td>{}</td></tr>",
                 if selected.is_some_and(|s| s["id"] == repo["id"]) {
@@ -386,18 +428,26 @@ fn repositories(b: &Browser, p: &Params) -> Result<String> {
             );
         }
         body += "</tbody></table></div>";
-        body += &pagination(
-            &format!("/repositories?search={}&state={}", q(search), q(state)),
-            &data,
-            "Up to 100 repositories per page. Storage is the last measured allocation.",
-        );
-        body += "</div>";
-        if let Some(repo) = selected {
-            body += &summary(repo)
+        if b.admin() || data["next_after"].is_string() {
+            body += &pagination(
+                &format!("/repositories?search={}&state={}", q(search), q(state)),
+                &data,
+                if b.admin() {
+                    "Up to 100 repositories per page. Storage is the last measured allocation."
+                } else {
+                    "Up to 100 repositories per page."
+                },
+            );
         }
-        body += "</div>";
+        if b.admin()
+            && let Some(repo) = selected
+        {
+            body += "</div>";
+            body += &summary(repo);
+            body += "</div>";
+        }
     }
-    if selected.is_none() {
+    if selected.is_none() && data["next_after"].is_string() {
         body += &pagination(
             &format!("/repositories?search={}&state={}", q(search), q(state)),
             &data,
@@ -415,7 +465,9 @@ fn repo_tab(href: &str, label: &str, current: bool) -> String {
         e(label)
     )
 }
-fn repo_tabs(id: &str, state: &str, active: &str, branch: &str) -> String {
+fn repo_tabs(repo: &Value, active: &str, branch: &str) -> String {
+    let id = s(repo, "id");
+    let state = s(repo, "state");
     let mut links = String::new();
     let branch_param = if branch.is_empty() {
         String::new()
@@ -436,7 +488,11 @@ fn repo_tabs(id: &str, state: &str, active: &str, branch: &str) -> String {
     }
     links += &repo_tab(
         &format!("/repository?id={id}{branch_param}"),
-        "Settings",
+        if repo["can_manage"] == true {
+            "Settings"
+        } else {
+            "Details"
+        },
         active == "settings",
     );
     format!("<nav class=\"repo-tabs\" aria-label=\"Repository sections\">{links}</nav>")
@@ -644,7 +700,7 @@ fn repository(b: &Browser, p: &Params) -> Result<String> {
         &repo,
         &link("/repositories", "All repositories", ""),
     );
-    body += &repo_tabs(&id, s(&repo, "state"), "settings", param(p, "branch"));
+    body += &repo_tabs(&repo, "settings", param(p, "branch"));
     body += &repository_details(&repo);
     if !manage {
         return Ok(shell(b, s(&repo, "name"), "/repositories", &body));
@@ -757,7 +813,12 @@ fn repository(b: &Browser, p: &Params) -> Result<String> {
         body += "</section>";
     }
     body += &format!(
-        "<section class=\"section\"><h2>Audit history</h2>{}</section>",
+        "<section class=\"section\"><h2>History</h2><div class=\"actions\">{}{}</div></section>",
+        link(
+            &format!("/operations?repository={id}"),
+            "View repository jobs",
+            ""
+        ),
         link(
             &format!("/audit?repository={id}"),
             "View repository audit log",
@@ -1005,15 +1066,9 @@ fn new_user(b: &Browser) -> Result<String> {
     );
     body += &form(b, "create_user", None, &[]);
     body += &input("Display name", "display_name", "", "text", true);
-    body += &input(
-        "Email for one-time sign-in codes",
-        "email",
-        "",
-        "email",
-        true,
-    );
+    body += &input("Email address", "email", "", "email", true);
     body += r#"<div><label class="checkbox"><input type="checkbox" name="invite">Send invitation email</label>
-        <p class="help">The invitation links to the sign-in page, where the user can request a one-time code.</p></div>
+        <p class="help">The user can confirm their email and sign in with a single-use link. It expires in one hour.</p></div>
         <div class="actions"><button type="submit" class="primary">Create user</button>"#;
     body += &link("/users", "Cancel", "");
     body += "</div></form>";
@@ -1021,20 +1076,36 @@ fn new_user(b: &Browser) -> Result<String> {
 }
 fn operations(b: &Browser, p: &Params) -> Result<String> {
     let status = param(p, "status");
+    let mut base = "/operations?".to_owned();
+    let mut scope = String::new();
+    let mut actions = String::new();
+    let title = if p.contains_key("repository") {
+        let id = uid(p, "repository")?;
+        let repo = b.get(&format!("/v1/repositories/{id}"))?;
+        ensure!(repo["can_manage"] == true, "not_found");
+        base += &format!("repository={id}&");
+        scope = format!("repository_id={id}&");
+        actions += &link(&format!("/repository?id={id}"), "Back to settings", "");
+        format!("Jobs for {}", s(&repo, "name"))
+    } else {
+        "Operations".to_owned()
+    };
+    let current = format!("{base}status={}", q(status));
+    actions += &link(&current, "Refresh", "");
     let data = b.get(&format!(
-        "/v1/operations?status={}&after={}",
+        "/v1/operations?{scope}status={}&after={}",
         q(status),
         q(param(p, "after"))
     ))?;
     let mut body = heading(
-        "Operations",
-        "Inspect durable repository work and its actual completion state.",
-        &link("/operations", "Refresh", ""),
+        &title,
+        "Check progress and results for imports, exports and other repository changes.",
+        &actions,
     );
     body += "<nav class=\"actions\" aria-label=\"Operation status\">";
     for value in ["", "pending", "running", "failed", "completed"] {
         body += &link(
-            &format!("/operations?status={value}"),
+            &format!("{base}status={value}"),
             if value.is_empty() { "All" } else { value },
             "",
         );
@@ -1047,14 +1118,22 @@ fn operations(b: &Browser, p: &Params) -> Result<String> {
             "",
         )
     } else {
-        body += "<div class=\"table-scroll\"><table><thead><tr><th>Operation</th><th>Repository</th><th>Phase</th><th>State</th></tr></thead><tbody>";
+        body += if scope.is_empty() {
+            "<div class=\"table-scroll\"><table><thead><tr><th>Operation</th><th>Repository</th><th>Phase</th><th>State</th></tr></thead><tbody>"
+        } else {
+            "<div class=\"table-scroll\"><table><thead><tr><th>Job</th><th>Phase</th><th>State</th></tr></thead><tbody>"
+        };
         for op in items(&data) {
+            let repository = if scope.is_empty() {
+                format!(r#"<td class="code">{}</td>"#, short(s(op, "repository_id")))
+            } else {
+                String::new()
+            };
             body += &format!(
-                "<tr><td><a href=\"/operation?id={}\">{}</a><small>{}</small></td><td class=\"code\">{}</td><td>{}</td><td>{}</td></tr>",
+                "<tr><td><a href=\"/operation?id={}\">{}</a><small>{}</small></td>{repository}<td>{}</td><td>{}</td></tr>",
                 s(op, "id"),
                 e(s(op, "kind")),
                 short(s(op, "id")),
-                short(s(op, "repository_id")),
                 e(s(op, "phase")),
                 badge(s(op, "status"))
             );
@@ -1062,11 +1141,11 @@ fn operations(b: &Browser, p: &Params) -> Result<String> {
         body += "</tbody></table></div>";
     }
     body += &pagination(
-        &format!("/operations?status={}", q(status)),
+        &current,
         &data,
         "An accepted request remains pending until its operation reports completed.",
     );
-    Ok(shell(b, "Operations", "/operations", &body))
+    Ok(shell(b, &title, "/operations", &body))
 }
 fn operation(b: &Browser, p: &Params) -> Result<String> {
     let id = uid(p, "id")?;
@@ -2136,7 +2215,7 @@ fn browse(b: &Browser, p: &Params) -> Result<String> {
     let detail = !revision.is_empty();
     let active = if detail || history { "commits" } else { "code" };
     let mut body = repo_heading(s(&repo, "name"), &repo, "");
-    body += &repo_tabs(&id, s(&repo, "state"), active, branch);
+    body += &repo_tabs(&repo, active, branch);
     if data["empty"] == true {
         body += &format!(
             "<div class=\"repo-toolbar\">{}</div>",
