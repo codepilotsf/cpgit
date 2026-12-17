@@ -145,10 +145,37 @@ receive_timeout_seconds = 30
         self.wait(result['operation_id'])
 
 
+def bridge_accounts(s):
+    # The bridge token stays on the Git host and can manage ordinary staff.
+    uid,kid,path=s.identity('Staff')
+    user=f'/v1/users/{uid}'
+    s.api('POST','/v1/tokens',{'user_id':uid,'scopes':['bridge']},expected=422)
+    s.api('POST','/v1/tokens',{'user_id':s.operator,'scopes':['bridge','admin']},expected=422)
+    bridge=s.request('POST','/v1/tokens',{'user_id':s.operator,'scopes':['bridge']})['token']
+    s.api('POST','/v1/tokens',{'user_id':s.operator,'scopes':['admin']},token=bridge,expected=403)
+    s.api('PATCH',user,{'service_admin':True},token=bridge,version=1,expected=403)
+    s.request('PATCH',user,{'enabled':False},token=bridge,version=1)
+    s.request('PATCH',user,{'enabled':True},token=bridge,version=2)
+    s.request('PATCH',user,{'service_admin':True},version=3)
+    for version in (3,4):
+        s.api('PATCH',user,{'enabled':False},token=bridge,version=version,expected=403)
+    s.api('POST',user+'/keys',{'label':'duplicate','public_key':path.with_suffix('.pub').read_text().strip()},token=bridge,expected=403)
+    s.api('POST',f'/v1/keys/{kid}/revoke',token=bridge,expected=403)
+    s.api('POST','/v1/emergency-denies',{'target_type':'user','target_id':uid,'reason':'fixture'},token=bridge,expected=403)
+    assert s.request('GET',user)['enabled'] and s.request('GET',f'/v1/keys/{kid}')['revoked_at'] is None
+    second=s.request('POST','/v1/tokens',{'user_id':uid,'scopes':['admin']})['token']
+    s.api('PATCH',user,{'service_admin':False},version=4,token=second,expected=409)
+    s.api('PATCH',user,{'enabled':False},version=4,token=second,expected=409)
+    s.request('PATCH',user,{'service_admin':False},version=4)
+    s.api('PATCH','/v1/users/'+s.operator,{'enabled':False},version=1,token=second,expected=403)
+    s.request('POST',f'/v1/keys/{kid}/revoke',token=bridge)
+
+
 def integration(root):
     s=Service(root)
     sshd=None
     try:
+        bridge_accounts(s)
         repo=s.provision()
         metadata=s.request('GET','/v1/repositories/'+repo)
         assert metadata['clone_name']=='disposable'

@@ -8,6 +8,13 @@ cannot use the daemon-only operator socket. It holds no operator token, SMTP
 secret, policy database or repository filesystem access. The packaged systemd
 unit additionally makes the Git data tree inaccessible to that process.
 
+All people use the same user records. Service administration is a flag
+independent of repository membership and sign-in method. Only service admins
+can manage other users and admins. Users can manage their own keys. Admins
+cannot disable or demote themselves. Use a dedicated `bridge` token for Hub
+so staff synchronization cannot disable admins or manage their keys. Refresh
+the existing Hub mapping after changing a mapped user’s admin status.
+
 Email enrollment binds explicitly to an existing service user. The daemon owns
 OTP hashes, attempt budgets, expiry, email delivery and browser-session hashes.
 SMTP runs outside the policy mutex with bounded workers. Only a service admin

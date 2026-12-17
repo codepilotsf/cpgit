@@ -16,7 +16,9 @@ Neither hostnames of review clients nor their local account IDs belong here.
 | Repository admin | Yes | Yes | Yes | Any | Yes |
 
 Archived repositories are read-only. Transitions, soft deletion and purge
-deny access. The authenticated API service may assert a regular user UUID.
+deny access. The authenticated API service may assert a mapped user UUID.
+An administrator with explicit repository membership can review under that
+membership. The bridge cannot use its own service identity for reviews.
 Every request checks that user's current membership. Neither the API caller's
 admin rights nor a client application's staff roles confer source access.
 The audit actor is the user. Details identify the calling service account.

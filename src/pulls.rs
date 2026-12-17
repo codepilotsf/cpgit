@@ -1,4 +1,4 @@
-//! Repository-scoped review operations. The trusted API client asserts a regular
+//! Repository-scoped review operations. The trusted API client asserts a mapped
 //! user. No service or application role substitutes for current membership.
 mod comparison;
 pub(crate) mod external;
@@ -87,7 +87,7 @@ fn cursor(v: &Value) -> Result<i64> {
     })
 }
 
-fn service_caller(c: &Core, headers: &HeaderMap) -> Result<String> {
+fn service_caller(c: &Core, headers: &HeaderMap, actor: &str) -> Result<String> {
     let token = headers
         .get("authorization")
         .and_then(|v| v.to_str().ok())
@@ -98,11 +98,18 @@ fn service_caller(c: &Core, headers: &HeaderMap) -> Result<String> {
         caller.admin && !store::denied(&c.db, "user", &caller.user_id)?,
         "forbidden"
     );
+    // The machine that submits a review cannot stand in for a human reviewer.
+    ensure!(
+        caller.user_id != actor || !caller.scopes.iter().any(|s| s == "bridge"),
+        "forbidden"
+    );
     Ok(caller.user_id)
 }
 
 // Inventory and individual reviews share the exact same source-read boundary.
 fn readable(c: &Core, actor: &str, id: &str) -> Result<Option<(Repository, String)>> {
+    // Service administrators review as people under their explicit repository
+    // membership. Never inherit the bridge or actor’s global privileges.
     let Some(role) = store::role(&c.db, actor, id)? else {
         return Ok(None);
     };
@@ -111,10 +118,6 @@ fn readable(c: &Core, actor: &str, id: &str) -> Result<Option<(Repository, Strin
     };
     if store::denied(&c.db, "user", actor)?
         || store::denied(&c.db, "repository", id)?
-        || c.db
-            .query_row("SELECT service_admin FROM users WHERE id=?", [actor], |r| {
-                r.get::<_, bool>(0)
-            })?
         || !matches!(repo.state.as_str(), "active" | "archived")
         || repo.barrier.is_some()
         || store::purge_fence(&c.db, id)?
@@ -142,7 +145,7 @@ impl Request<'_> {
             ensure!(user == self.actor, "not_found");
             format!("ssh:{key}")
         } else {
-            service_caller(c, self.headers)?
+            service_caller(c, self.headers, self.actor)?
         };
         let (repo, role) = readable(c, self.actor, self.repo)?.context("not_found")?;
         if self.write() {
@@ -706,7 +709,7 @@ pub fn inventory(
 ) -> Result<()> {
     let mut cfg = {
         let core = shared.lock().unwrap();
-        service_caller(&core, headers)?;
+        service_caller(&core, headers, actor)?;
         ensure!(crate::valid_id(actor), "invalid_input");
         ensure!(!core.shutting_down, "service draining");
         core.cfg.clone()
@@ -748,7 +751,7 @@ pub fn inventory(
     let core = shared.lock().unwrap();
     core.cfg.verify_volume()?;
     ensure!(!core.shutting_down, "service draining");
-    service_caller(&core, headers)?;
+    service_caller(&core, headers, actor)?;
     for item in items.iter_mut() {
         let id = field(item, "id")?;
         let Some(commit) = tips.remove(id) else {

@@ -45,6 +45,21 @@ def exercise(root):
         assert inventory(other)[repo] is None
         assert all("activity" not in item for item in s.request("GET","/v1/repositories")["items"])
         s.api("GET","/v1/repositories?acting_user_id=invalid",expected=422)
+        # Promotion keeps a person's explicit review role. Global admin access
+        # never supplies a missing grant, or upgrades a reviewer from reader.
+        bridge = s.request("POST", "/v1/tokens", {"user_id":s.operator,"scopes":["bridge"]})["token"]
+        s.api("GET", "/v1/repositories?acting_user_id="+s.operator,token=bridge,expected=403)
+        for who in (admin, other, reader):
+            s.request("PATCH", "/v1/users/"+who, {"service_admin":True}, version=1)
+        assert inventory(other)[repo] is None
+        assert inventory(admin)[repo] is not None
+        prefix = f"/v1/repositories/{repo}/pulls/"
+        s.api("POST",prefix+"list",dict(acting_user_id=admin, state="open"),token=bridge,expected=200)
+        s.api("POST",prefix+"list",dict(acting_user_id=other, state="open"),token=bridge,expected=404)
+        s.api("POST",prefix+"create",dict(acting_user_id=reader,source="topic",target="trunk",title="Test",body=""),
+              token=bridge,key="reader-role",expected=403)
+        for who in (other, reader):
+            s.request("PATCH","/v1/users/"+who,{"service_admin":False},version=2)
         commit("base")
         old = push("trunk")
 
@@ -86,10 +101,10 @@ def exercise(root):
         assert inventory(reader)[second] is None
         s.api("POST", f"/v1/repositories/{second}/pulls/list",
               dict(acting_user_id=admin, state="open"), expected=404)
-        s.request("PATCH", "/v1/users/"+reader, dict(enabled=False), version=1)
+        s.request("PATCH", "/v1/users/"+reader, dict(enabled=False), version=3)
         call("list", reader, 404, state="open")
         assert inventory(reader)[repo] is None
-        s.request("PATCH", "/v1/users/"+reader, dict(enabled=True), version=2)
+        s.request("PATCH", "/v1/users/"+reader, dict(enabled=True), version=4)
         block = s.request("POST", "/v1/emergency-denies",
                           dict(target_type="repository", target_id=repo, reason="fixture"))["id"]
         call("list", admin, 404, state="open")

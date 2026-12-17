@@ -62,6 +62,7 @@ fn failure(error: anyhow::Error, request: &str) -> Reply {
     let (status, code) = match text.as_str() {
         "unauthorized" => (401, "unauthorized"),
         "forbidden" => (403, "forbidden"),
+        "admin_managed" => (403, "admin_managed"),
         "not found" | "not_found" => (404, "not_found"),
         "stale_etag" => (412, "stale_version"),
         "etag_required" => (428, "version_required"),
@@ -282,6 +283,53 @@ fn boolean(body: &Value, key: &str, default: bool) -> Result<bool> {
         Some(v) => v.as_bool().context("invalid_input"),
     }
 }
+// The bridge operates on behalf of staff. It may sync ordinary users but
+// must never control a service administrator's sign-in, tokens or SSH keys.
+// The caller holds the policy mutex through replay and transaction commit.
+fn authorize_bridge(core: &Core, method: &str, parts: &[&str], body: &Value) -> Result<()> {
+    let target = match (method, parts) {
+        ("GET", ["v1", "me" | "users" | "repositories"])
+        | ("GET", ["v1", "health", "ready"])
+        | ("GET", ["v1", "keys" | "repositories" | "operations", _])
+        | ("GET" | "PUT", ["v1", "repositories", _, "memberships"])
+        | ("POST", ["v1", "repositories"] | ["v1", "repositories", _, "purge"]) => return Ok(()),
+        ("PATCH", ["v1", "repositories", _]) => {
+            ensure!(
+                body.get("default_branch").is_none() && body.get("quota_bytes").is_none(),
+                "forbidden"
+            );
+            return Ok(());
+        }
+        ("POST", ["v1", "users"]) if body.get("email").is_none() => return Ok(()),
+        ("PATCH", ["v1", "users", uid])
+            if body
+                .as_object()
+                .is_some_and(|b| b.len() == 1 && b.contains_key("enabled")) =>
+        {
+            (*uid).to_owned()
+        }
+        ("POST", ["v1", "users", uid, "keys"]) => (*uid).to_owned(),
+        ("POST", ["v1", "keys", kid, "revoke"]) => core
+            .db
+            .query_row("SELECT user_id FROM ssh_keys WHERE id=?", [kid], |r| {
+                r.get(0)
+            })
+            .optional()?
+            .context("not_found")?,
+        _ => bail!("forbidden"),
+    };
+    let is_admin: bool = core
+        .db
+        .query_row(
+            "SELECT service_admin FROM users WHERE id=?",
+            [target],
+            |r| r.get(0),
+        )
+        .optional()?
+        .context("not_found")?;
+    ensure!(!is_admin, "admin_managed");
+    Ok(())
+}
 fn admin(caller: &Caller) -> Result<()> {
     ensure!(caller.admin, "forbidden");
     Ok(())
@@ -335,6 +383,15 @@ pub(crate) fn manage_as(
     );
     let parts: Vec<_> = path.trim_matches('/').split('/').collect();
     ensure!(parts.first() == Some(&"v1"), "not_found");
+    if caller.scopes.iter().any(|s| s == "bridge") {
+        admin(caller)?;
+        if let Err(error) = authorize_bridge(core, method, &parts, &body) {
+            if method != "GET" {
+                audit_denial(core, caller, &parts, method, request)?;
+            }
+            return Err(error);
+        }
+    }
     if let ["v1", "repositories", repo, ..] = parts.as_slice()
         && method != "GET"
         && crate::pulls::pending(&core.db, repo)?
@@ -393,6 +450,9 @@ pub(crate) fn manage_as(
             )
             .optional()?;
         if let Some((digest, response, status)) = prior {
+            if matches!(parts.as_slice(), ["v1", "users"] | ["v1", "users", _]) {
+                admin(caller)?;
+            }
             ensure!(digest == hash, "conflict");
             return Ok(Reply(status, serde_json::from_str(&response)?));
         }
@@ -437,23 +497,32 @@ pub(crate) fn manage_as(
             if !core.db.is_autocommit() {
                 core.db.execute_batch("ROLLBACK")?;
             }
-            let target = parts
-                .iter()
-                .find(|p| crate::valid_id(p))
-                .copied()
-                .unwrap_or("service");
-            store::audit(
-                &core.db,
-                &caller.user_id,
-                "management.mutation",
-                target,
-                "denied",
-                request,
-                json!({"method":method}),
-            )?;
+            audit_denial(core, caller, &parts, method, request)?;
             Err(err)
         }
     }
+}
+fn audit_denial(
+    core: &Core,
+    caller: &Caller,
+    parts: &[&str],
+    method: &str,
+    request: &str,
+) -> Result<()> {
+    let target = parts
+        .iter()
+        .find(|p| crate::valid_id(p))
+        .copied()
+        .unwrap_or("service");
+    store::audit(
+        &core.db,
+        &caller.user_id,
+        "management.mutation",
+        target,
+        "denied",
+        request,
+        json!({"method":method}),
+    )
 }
 fn read(core: &mut Core, caller: &Caller, parts: &[&str], query: &str) -> Result<Reply> {
     let data = match parts {
@@ -950,7 +1019,9 @@ fn mutate(
                 !scopes.is_empty()
                     && scopes.iter().all(|s| s
                         .as_str()
-                        .is_some_and(|s| ["admin", "read", "manage", "keys"].contains(&s))),
+                        .is_some_and(
+                            |s| ["admin", "bridge", "read", "manage", "keys"].contains(&s)
+                        )),
                 "invalid_input"
             );
             let repos = body.get("repositories").cloned().unwrap_or(json!([]));
@@ -962,7 +1033,11 @@ fn mutate(
             );
             let token = crate::secret()?;
             ensure!(
-                !scopes.iter().any(|s| s == "admin")
+                !scopes.iter().any(|s| s == "bridge") || scopes.len() == 1,
+                "invalid_input"
+            );
+            ensure!(
+                !scopes.iter().any(|s| s == "admin" || s == "bridge")
                     || (target_admin && repos.as_array().is_some_and(Vec::is_empty)),
                 "invalid_input"
             );
@@ -980,7 +1055,7 @@ fn mutate(
                 &tid,
                 "completed",
                 request,
-                json!({"user_id":user,"expires_at":expiry}),
+                json!({"user_id":user,"expires_at":expiry,"scopes":scopes}),
             )?;
             json!({"id":tid,"token":token,"expires_at":expiry})
         }

@@ -380,7 +380,10 @@ pub fn authenticate(db: &Connection, token: &str) -> Result<Option<Caller>> {
         Ok(Some(Caller {
             token_id,
             user_id,
-            admin: admin && scopes.iter().any(|s| s == "admin"),
+            admin: admin
+                && scopes
+                    .iter()
+                    .any(|s| matches!(s.as_str(), "admin" | "bridge")),
             scopes,
             repositories: serde_json::from_str(&repositories)?,
         }))

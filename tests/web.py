@@ -565,7 +565,20 @@ def fixture(root,preview=False):
         assert 'Browser sign-ins' not in default_html and 'Other access' not in default_html and 'Disabled (' not in default_html
         assert '<a href="/users?include_disabled=true">Show disabled users</a>' in default_html and 'Hide disabled users' not in default_html
         assert '<span class="badge">You</span>' in user_row(default_html,owner_name)
-        assert '<td>owner@example.com</td>' in user_row(default_html,owner_name)
+        assert '<td>owner@example.com<br>API token</td>' in user_row(default_html,owner_name)
+        assert '<td>Service admin</td>' in user_row(default_html,owner_name)
+        assert '<td>User</td>' in user_row(default_html,'Other SSH key')
+        mine=Forms(owner.page(f'/users?id={owner_id}')).find('update_user')['fields']
+        assert not {'enabled','service_admin'} & mine.keys()
+        # One identity keeps its key and can change roles without email.
+        owner.submit(owner.page(f'/users?id={other_key}'),'update_user',service_admin='on')
+        promoted=s.request('GET',f'/v1/users/{other_key}')
+        assert promoted['service_admin'] and promoted['email'] is None and promoted['enabled']
+        s.api('PATCH',f'/v1/users/{other_key}',{'enabled':False},token=other_token_secret,version=promoted['version'],expected=403)
+        form=Forms(owner.page(f'/users?id={other_key}')).find('update_user')
+        assert form['fields'].pop('service_admin')=='on'
+        owner.request('POST',form['url'],form['fields'],expected=303)
+        assert not s.request('GET',f'/v1/users/{other_key}')['service_admin']
         assert 'Regular member' not in default_html and 'Disabled unconfigured' not in default_html
         assert 'Other SSH key' in default_html and 'Other API token' in default_html and 'Other revoked token' in default_html and 'Other unconfigured' in default_html
         assert '<td>SSH key</td>' in user_row(default_html,'Other SSH key') and '<td>API token</td>' not in user_row(default_html,'Other SSH key')
@@ -654,6 +667,20 @@ def fixture(root,preview=False):
         assert 'Regular member edited' in include_ui_combined and 'Disabled unconfigured' in include_ui_combined
         assert owner_name in include_ui_combined and 'owner@example.com' in include_ui_combined
         assert '<a href="/users">Hide disabled users</a>' in include_ui2
+        # Enroll the SSH user's email in place. Promotion and demotion invalidate
+        # browser sessions, including authority to manage another administrator.
+        owner.submit(owner.page(f'/users?id={other_key}'),'update_user',email='key@example.com')
+        person=Browser(port);person.login('key@example.com',smtp)
+        person.request('GET','/users',expected=403)
+        owner.submit(owner.page(f'/users?id={other_key}'),'update_user',service_admin='on')
+        person.request('GET','/users',expected=303)
+        person.login('key@example.com',smtp)
+        assert 'name="service_admin" checked' in person.page(f'/users?id={owner_id}')
+        assert f'name="user" value="{other_key}"' in person.page('/keys')
+        form=Forms(owner.page(f'/users?id={other_key}')).find('update_user')
+        form['fields'].pop('service_admin')
+        owner.request('POST',form['url'],form['fields'],expected=303)
+        person.request('GET','/users',expected=303)
         # Policy database and SMTP secrets never appear in rendered screens.
         for path in ['/repositories','/users','/keys','/operations','/audit','/storage','/settings']:
             html=owner.page(path);assert s.token not in html and str(root/'data/control') not in html

@@ -197,7 +197,10 @@ target acceptance checks.
    ```
    To serve Git and administration together on port 22, see
    [shared SSH on port 22](docs/operations.md#shared-ssh-on-port-22).
-5. **Invite your team** from **Users** → **New user**. Enter a name and email
+5. **Manage users** from **Users**. For someone who already has an SSH key,
+   open their existing user and add their email. Select **Service administrator**
+   to grant access to all repositories and management of all users and admins.
+   To invite a new person, go to **Users** → **New user**. Enter a name and email
    address. Select **Send invitation email** for a private, single-use link
    that expires in one hour. The recipient selects **Continue as [email]**
    to sign in. Assign **Reader**, **Writer**, or **Repository admin** roles

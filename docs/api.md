@@ -34,7 +34,7 @@ regular, private, and owned by the operator. `status`, `stage`, `download`, `ini
 | `POST /v1/tokens/ID/revoke` | Service admin. Bootstrap/recovery tokens have no automatic expiry. |
 | `POST /v1/repositories` | Admin: `name`, optional `clone_name`, `default_branch`, `object_format` (`sha1`/`sha256`), `quota_bytes`; idempotency key required. |
 | `GET /v1/repositories?after=ID&include_deleted=true` | Authorized metadata, at most 100 scanned records; follow `next_after` even if a filtered page is empty. |
-| `GET /v1/repositories?acting_user_id=UUID&after=ID` | Service admin only. Adds private activity for the mapped regular user's readable repositories. The cursor is optional. |
+| `GET /v1/repositories?acting_user_id=UUID&after=ID` | Service admin only. Adds private activity for the mapped user's readable repositories. The cursor is optional. |
 | `GET /v1/repositories/ID` | Authorized metadata, lifecycle, admission barrier, quota/measurement, version, stable `clone_name` and `ssh_url`. |
 | `PATCH /v1/repositories/ID` | Admin role: optional `name`, `clone_name`, `default_branch`; service admin only for `quota_bytes`. Expected version required. Default-branch changes return an operation and block admissions until coordinated. |
 | `GET /v1/repositories/ID/memberships` | Repository/service admin. |
@@ -75,8 +75,14 @@ persisted in a replay record.
 `admin` token scope works only for a service-admin identity. `read` and `manage`
 scopes are intersected with the user's current repository role and optional
 repository restrictions. `keys` permits the caller's own key management and cannot
-be combined with repository restrictions for those actions. Machine tokens do not
-provide a trusted-human assertion mechanism; that belongs to the future Hub adapter.
+be combined with repository restrictions for those actions. Use the dedicated `bridge` scope alone on a
+service-admin identity with no repository filter for the restricted Hub adapter.
+It allows readiness, self, directory, key, repository, membership and operation
+reads, staff creation by name, ordinary user enablement and key changes,
+repository creation, naming, memberships, purge and delegated reviews.
+It cannot issue tokens, apply emergency denies, change emails or roles, or
+modify an administrator’s account or keys (403 `admin_managed`). These checks
+also apply to replay. Never give the adapter an unrestricted `admin` token.
 
 Unknown fields are rejected. Nonmembers get the same `404` for inaccessible and
 unknown repository metadata. Typical statuses are `201` for creation, `202` for a

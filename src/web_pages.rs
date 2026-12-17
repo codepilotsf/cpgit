@@ -961,20 +961,28 @@ fn users(b: &Browser, p: &Params) -> Result<String> {
             "",
         );
     } else {
-        body += "<div class=\"table-scroll user-directory\"><table><thead><tr><th>Account</th><th>Access</th><th>Role</th><th>State</th><th>Actions</th></tr></thead><tbody>";
+        body += "<div class=\"table-scroll user-directory\"><table><thead><tr><th>User</th><th>Access</th><th>Service role</th><th>State</th><th>Actions</th></tr></thead><tbody>";
         for u in items(&data) {
             let id = s(u, "id");
-            let access = if u["email"].is_string() {
-                e(s(u, "email"))
-            } else if u["enabled"] == true {
-                match (u["has_ssh_key"] == true, u["has_api_token"] == true) {
-                    (true, true) => "SSH key, API token".to_owned(),
-                    (true, false) => "SSH key".to_owned(),
-                    (false, true) => "API token".to_owned(),
-                    (false, false) => "No credentials".to_owned(),
+            let mut credentials = Vec::new();
+            if let Some(email) = u["email"].as_str() {
+                credentials.push(e(email));
+            }
+            if u["has_ssh_key"] == true {
+                credentials.push("SSH key".into());
+            }
+            if u["has_api_token"] == true {
+                credentials.push("API token".into());
+            }
+            let access = if credentials.is_empty() {
+                if u["enabled"] == true {
+                    "No credentials"
+                } else {
+                    "Not enrolled"
                 }
+                .into()
             } else {
-                "Not enrolled".into()
+                credentials.join("<br>")
             };
             body += &format!(
                 "<tr><td><a href=\"/users?{state}id={id}#edit-user\">{}</a>{}<small>{}</small></td><td>{}</td><td>{}</td><td>{}</td><td><a href=\"/keys?user={id}\">SSH keys</a></td></tr>",
@@ -989,7 +997,7 @@ fn users(b: &Browser, p: &Params) -> Result<String> {
                 if u["service_admin"] == true {
                     "Service admin"
                 } else {
-                    "Member"
+                    "User"
                 },
                 badge(if u["enabled"] == true {
                     "enabled"
@@ -1037,21 +1045,29 @@ fn users(b: &Browser, p: &Params) -> Result<String> {
             "email",
             s(&user, "email"),
             "email",
-            true,
+            user["email"].is_string(),
         );
-        body += &format!(
-            "<label class=\"checkbox\"><input type=\"checkbox\" name=\"enabled\" {}>Account enabled</label><label class=\"checkbox\"><input type=\"checkbox\" name=\"service_admin\" {}>Service administrator</label><p class=\"help\">Saving changes ends this user’s existing browser sessions. Changing email keeps the same Git identity and memberships.</p>",
-            if user["enabled"] == true {
-                "checked"
-            } else {
-                ""
-            },
-            if user["service_admin"] == true {
-                "checked"
-            } else {
-                ""
-            }
-        );
+        if !user["email"].is_string() {
+            body += "<p class=\"help\">Leave blank to keep this user without email sign-in.</p>";
+        }
+        if id != b.user() {
+            body += &format!(
+                r#"<label class="checkbox"><input type="checkbox" name="enabled" {}>Account enabled</label>
+                <div><label class="checkbox"><input type="checkbox" name="service_admin" {}>Service administrator</label>
+                <p class="help">Service administrators can manage every user, including other administrators, and access every repository.</p></div>"#,
+                if user["enabled"] == true {
+                    "checked"
+                } else {
+                    ""
+                },
+                if user["service_admin"] == true {
+                    "checked"
+                } else {
+                    ""
+                },
+            );
+        }
+        body += r#"<p class="help">Saving ends this user’s browser sessions and keeps their SSH keys and repository memberships.</p>"#;
         body += &submit("Save user", false);
         body += "</section>";
     }
@@ -1061,7 +1077,7 @@ fn new_user(b: &Browser) -> Result<String> {
     ensure!(b.admin(), "forbidden");
     let mut body = heading(
         "New user",
-        "Create an account for email sign-in. Grant repository access separately.",
+        "If this person already uses SSH, add their email to the existing user instead.",
         "",
     );
     body += &form(b, "create_user", None, &[]);
@@ -1473,7 +1489,14 @@ pub fn action(b: &Browser, p: &Params) -> Result<String> {
             let user = uid(p, "user")?;
             path = format!("/v1/users/{user}");
             method = "PATCH";
-            body = json!({"display_name":param(p,"display_name"),"email":param(p,"email"),"enabled":p.contains_key("enabled"),"service_admin":p.contains_key("service_admin")});
+            body = json!({"display_name":param(p,"display_name")});
+            if !param(p, "email").is_empty() {
+                body["email"] = json!(param(p, "email"));
+            }
+            if user != b.user() {
+                body["enabled"] = json!(p.contains_key("enabled"));
+                body["service_admin"] = json!(p.contains_key("service_admin"));
+            }
             destination = if param(p, "include_disabled") == "true" {
                 "/users?include_disabled=true".into()
             } else {
