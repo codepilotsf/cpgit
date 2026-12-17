@@ -2,7 +2,8 @@
 
 Service administrators have a **Status** navigation entry. It shows readiness,
 free bytes/inodes, reservations, active Git sessions and pending/running/failed
-operations. Each operation links to its state/phase/error and relevant audit.
+operations. **View all jobs** opens the full history, including completed jobs.
+Each operation links to its state/phase/error and relevant audit.
 The existing Storage page shows configured floors. Operation lists can be
 filtered by status; pages remain bounded. Readiness retains capacity measurements
 when space is low instead of replacing them with null, and reports not ready

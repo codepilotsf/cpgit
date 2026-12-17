@@ -9,8 +9,8 @@ Service admins manage accounts, repositories, memberships, storage and audit.
 Members land on a full-width repository list. Their account menu in the
 upper right contains **My SSH keys** and **Sign out**. Repository admins
 can track imports, exports and other work in **Settings** → **View repository
-jobs**. Service admins retain the sidebar and service-wide **Operations**
-page. Every request checks current permissions.
+jobs**. Service admins can open **Status** → **View all jobs** for history
+across repositories. Every request checks current permissions.
 
 **Users** lists enabled accounts. **You** marks the current account. The
 **Access** column shows the enrolled email address or, for accounts without
@@ -39,7 +39,7 @@ an account or submitting a duplicate email sends no invitation.
 
 The Repositories page defaults to **Active**, with explicit Archived and Deleted
 filters and no All option. Provisioning/error remain internal operational states;
-inspect their work in Status/Operations. Search and state apply to the
+inspect their work in **Status** → **View all jobs**. Search and state apply to the
 current bounded page. Named Zjax actions update only the results/summary, preserve
 input focus, debounce typing by 200ms, and cancel/ignore stale responses. State
 changes apply immediately. Filter values remain in the URL and pagination; native

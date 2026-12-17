@@ -257,7 +257,6 @@ fn shell(b: &Browser, title: &str, current: &str, body: &str) -> String {
     }
     let links = [
         ("/repositories", "Repositories"),
-        ("/operations", "Operations"),
         ("/status", "Status"),
         ("/users", "Users"),
         ("/audit", "Audit log"),
@@ -1095,16 +1094,16 @@ fn operations(b: &Browser, p: &Params) -> Result<String> {
     let mut base = "/operations?".to_owned();
     let mut scope = String::new();
     let mut actions = String::new();
-    let title = if p.contains_key("repository") {
+    let (title, section) = if p.contains_key("repository") {
         let id = uid(p, "repository")?;
         let repo = b.get(&format!("/v1/repositories/{id}"))?;
         ensure!(repo["can_manage"] == true, "not_found");
         base += &format!("repository={id}&");
         scope = format!("repository_id={id}&");
         actions += &link(&format!("/repository?id={id}"), "Back to settings", "");
-        format!("Jobs for {}", s(&repo, "name"))
+        (format!("Jobs for {}", s(&repo, "name")), "/repositories")
     } else {
-        "Operations".to_owned()
+        ("Jobs".to_owned(), "/status")
     };
     let current = format!("{base}status={}", q(status));
     actions += &link(&current, "Refresh", "");
@@ -1161,7 +1160,7 @@ fn operations(b: &Browser, p: &Params) -> Result<String> {
         &data,
         "An accepted request remains pending until its operation reports completed.",
     );
-    Ok(shell(b, &title, "/operations", &body))
+    Ok(shell(b, &title, section, &body))
 }
 fn operation(b: &Browser, p: &Params) -> Result<String> {
     let id = uid(p, "id")?;
@@ -1243,7 +1242,7 @@ fn operation(b: &Browser, p: &Params) -> Result<String> {
     if s(&op, "status") == "failed" && s(&op, "kind") != "url-import" {
         body += "<p class=\"notice\">Check free space/inodes, the mounted volume and file ownership. After fixing the cause, the local operator can stop Git workers and run <code>gitsvc recover --workers-stopped retry OPERATION_UUID</code>. A failed purge keeps access blocked; retry resumes its existing irreversible intent. Do not clear its barrier or remove unknown files.</p>";
     }
-    Ok(shell(b, "Operation details", "/operations", &body))
+    Ok(shell(b, "Operation details", "/status", &body))
 }
 fn audit(b: &Browser, p: &Params) -> Result<String> {
     let repo = param(p, "repository");
@@ -2429,6 +2428,7 @@ fn status(b: &Browser) -> Result<String> {
         body += &link(&format!("/operations?status={state}"), label, "");
         rows.extend(items(&data).into_iter().take(20).cloned());
     }
+    body += &link("/operations", "View all jobs", "");
     body += "</nav>";
     if rows.is_empty() {
         body += "<p>No pending, running or failed operations.</p>";

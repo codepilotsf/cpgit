@@ -262,8 +262,14 @@ def fixture(root,preview=False):
             return match.group(1)
         assert 'class="rail"' not in html and 'class="mobile-nav"' not in html and 'href="/operations"' not in html
         assert 'class="account-menu"' in html and html.count('<a href="/keys">My SSH keys</a>')==1
-        assert 'href="/operations"' in nav_html(users_page,'Main navigation')
-        assert 'href="/operations"' in nav_html(users_page,'Mobile navigation')
+        status=owner.page('/status')
+        assert 'Service status' in status and 'Failed operations' in status
+        assert 'href="/operations">View all jobs</a>' in status
+        all_jobs=owner.page('/operations')
+        assert f'href="/operation?id={op}"' in all_jobs
+        for label in ('Main navigation','Mobile navigation'):
+            assert 'href="/operations' not in nav_html(status,label)
+            assert 'href="/status" aria-current="page"' in nav_html(all_jobs,label)
         s.acl(repo,[(member,'reader')]);html=regular.page('/repositories');assert 'Studio website' in html and 'Private ungranted' not in html
         assert 'member-repos' in html and 'id="repository-summary"' not in html
         regular.request('GET','/operations?repository='+repo,expected=404)
@@ -504,7 +510,6 @@ def fixture(root,preview=False):
         owner.request('POST','/actions',{**purge,'confirm_name':'wrong'},expected=409)
         owner.request('POST','/actions',{**purge,'confirm_name':'Browser import','version':'0'},expected=412)
         assert (root/'data/repos'/imported[:2]/(imported+'.git')).exists()
-        assert 'Service status' in owner.page('/status') and 'Failed operations' in owner.page('/status')
         # A real failed native job and a storage-parked accepted job stay distinct.
         repo_path=root/'data/repos'/imported[:2]/(imported+'.git')
         marker=repo_path/'gitsvc-id';held=repo_path/'fixture-held-id';marker.rename(held)
