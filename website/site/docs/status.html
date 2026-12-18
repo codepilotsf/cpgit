@@ -3,12 +3,11 @@ title: Status, storage and audit
 description: See what is ready, what is using capacity, and which operations need attention.
 layout: /docs.layout.html
 -->
-<p><strong>The combined Status view requires the essentials update.</strong> Storage, operations and audit pages are also available in the original management preview.</p>
 <h2 class="pt-lg border-t border-light" id="readiness-and-capacity">Readiness and capacity</h2>
 <p>Service admins open <strong>Status</strong> for readiness, free bytes and inodes, reservations, active Git sessions and outstanding work. Storage shows configured admission floors. Readiness can be false when writes are unsafe while read availability remains separately reported. Repository-specific barriers still apply.</p>
 <p>Configured quotas and reservations are admission controls, not proof of a hard disk boundary. Validate the actual dedicated volume or project quota on the target host. Inspect both bytes and inodes: either can prevent writes.</p>
 <h2 class="pt-lg border-t border-light" id="pending-running-and-failed-work">Pending, running and failed work</h2>
-<p>The Status view puts actionable work first. Filter operations by state and open a result for its phase, bounded error, relevant audit and recovery instructions. HTTP 202 and replay remain pending until the durable record says completed. Failed jobs are not automatically retried, and failed purge keeps its access fence.</p>
+<p>Service admins can open <strong>Status → View all jobs</strong>. Repository admins can open <strong>Settings → View repository jobs</strong> from their repository. Filter jobs by state and open a result for its phase, error, audit events or recovery instructions. Use the durable job record to confirm completion. Failed jobs require an explicit retry where supported.</p>
 <p>Resolve the underlying failure before explicit recovery. Do not remove unknown files or treat a process exit as proof that a push or export succeeded.</p>
 <h2 class="pt-lg border-t border-light" id="low-storage">Low storage</h2>
 <p>Check the correct mounted volume, bytes, inodes, reservations, ownership and actual quota. Archive and recoverable deletion retain storage. They do not free capacity. Purge and Git pruning are not automatic remedies for low space.</p>

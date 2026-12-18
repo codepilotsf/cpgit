@@ -3,7 +3,7 @@ title: Backup and recovery
 description: An offline, complete-instance recovery path for operators.
 layout: /docs.layout.html
 -->
-<p><strong>Requires the essentials update.</strong> The original downloadable preview has repository bundle exports, but no full-instance backup command. Build the <a href="/docs/development">latest source</a>.</p>
+<p>Use <code>gitsvc backup</code> from the current <a href="/docs/install">source installation</a> for offline full-instance backup and recovery.</p>
 <p><code>gitsvc backup create</code>, <code>verify</code> and <code>restore</code> are offline operator commands,
 not a scheduler or remote-storage service. A Git bundle exports one repository;
 soft-delete restore requires the original disk. Neither replaces this backup.</p>
@@ -48,8 +48,8 @@ symlinks from the reviewed package; do not inventory executable symlinks.</p>
 remote storage credentials, other applications, logs outside data_root, external
 snapshots, and all changes after the backup. Keep the matching reviewed binary,
 installation package, inventory and recovery encryption key off-server too. The
-initial format requires the exact service version and schema 5; it does not
-perform upgrades/downgrades. A backup contains old secrets and revocation state:
+current format requires the exact service version and schema 7. Restore schema 5
+or 6 archives with the matching older binary. A backup contains old secrets and revocation state:
 reapply all revocations/denies since its timestamp before reopening access.
 A later purge does not erase copies in older backups.</p>
 <h2 class="pt-lg border-t border-light" id="maintenance-window-and-creation">Maintenance window and creation</h2>

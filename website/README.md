@@ -34,8 +34,8 @@ the existing utilities and tokens.
 ## Pages and content
 
 - `site/index.html`: GUI-first product page and capability summary.
-- `site/docs.html` and `site/docs/`: 14 guides including complete installation,
-  configuration, keys/roles, lifecycle, browsing, bundles, status, full-instance
+- `site/docs.html` and `site/docs/`: guides for installation, configuration,
+  keys and roles, lifecycle, browsing, pull requests, transfers, status,
   recovery, security, CLI, troubleshooting and source builds.
 - `/install` and `/source` redirect to their corresponding documentation pages.
 - `site/main.layout.html`, `site/docs.layout.html`, shared private partials: public

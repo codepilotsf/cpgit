@@ -37,6 +37,10 @@
           "title": "Browse files and commits"
         },
         {
+          "url": "/docs/pull-requests",
+          "title": "Pull requests"
+        },
+        {
           "url": "/docs/import-export",
           "title": "Import and export"
         }

@@ -1,0 +1,17 @@
+<!-- itsy
+title: Pull requests
+description: Compare branches, request review and fast-forward a reviewed change through the CLI or API.
+layout: /docs.layout.html
+-->
+<p>cpgit supports pull requests through the checkout CLI and the authenticated management API. Use the browser console to <a href="/docs/browsing">browse code and commits</a>.</p>
+<h2 class="pt-lg border-t border-light" id="compare-from-a-checkout">Compare from a checkout</h2>
+<p>Copy <a href="https://github.com/codepilotsf/cpgit/blob/main/scripts/cpgit-pr"><code>scripts/cpgit-pr</code></a> from a trusted checkout of the matching server revision to your <code>PATH</code>. It uses your enrolled SSH key and the checkout’s push remote. After pushing a branch, compare it with the repository’s default branch:</p>
+<pre class="border border-light" id="compare-command" tabindex="0"><code>export CPGIT_HOST=git.example.com
+cpgit-pr compare
+cpgit-pr list --state open</code></pre>
+<button type="button" data-copy="compare-command" class="text-sm">Copy commands</button>
+<p>The <a href="https://github.com/codepilotsf/cpgit/blob/main/docs/agent.md#example">checkout guide</a> shows how to open a proposal, view feedback and update the same branch.</p>
+<h2 class="pt-lg border-t border-light" id="review-and-merge">Review and merge</h2>
+<p>Readers can view proposals. Writers can open proposals, comment and review another author’s changes. Repository admins with the required access can merge. A request for changes on the exact reviewed commits blocks the merge until it is cleared or those commits change.</p>
+<p>Merging requires a fast-forward. If the branches diverge, update the source branch and compare it again. Direct Git pushes continue to follow repository access rules.</p>
+<p>See the <a href="https://github.com/codepilotsf/cpgit/blob/main/docs/pull-requests.md">pull-request reference</a> for review rules, comparison limits, API routes and operator upgrade steps.</p>

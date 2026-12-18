@@ -6,8 +6,9 @@ layout: /docs.layout.html
 <h2 class="pt-lg border-t border-light" id="sign-in-with-an-email-code">Sign in with an email code</h2>
 <p>A service administrator creates your account and enrolls your email. Enter that address at the console and use the fresh eight-digit code delivered to your mailbox. There are no passwords or public signup. An account without an enrolled email cannot sign in.</p>
 <p>Codes expire after ten minutes, allow five guesses and can be used once. Requesting a replacement invalidates the earlier code. The response does not disclose whether an address is enrolled or disabled. Delivery and attempt limits apply.</p>
+<p>If you receive an invitation email, open its private link and choose <strong>Continue as [email]</strong>. The link expires after one hour and works once. Use your email to request a code if the link has expired.</p>
 <h2 class="pt-lg border-t border-light" id="add-a-personal-key">Add a personal key</h2>
-<p>Open <strong>SSH keys</strong> in your console and submit a label and one complete public-key line. Ed25519 and RSA keys of at least 3072 bits are supported. Never submit a private key. Extra <code>authorized_keys</code> options are rejected.</p>
+<p>Open <strong>My SSH keys</strong> in the member account menu or the service admin sidebar and submit a label and one complete public-key line. Ed25519 and RSA keys of at least 3072 bits are supported. Extra <code>authorized_keys</code> options are rejected.</p>
 <p>You can create an Ed25519 key locally with OpenSSH:</p>
 <pre class="border border-light" id="command-1" tabindex="0" aria-label="Code example 1"><code class="language-sh">ssh-keygen -t ed25519 -C &quot;you@example.com&quot;
 </code></pre>
@@ -17,7 +18,8 @@ layout: /docs.layout.html
 <p>Revoke a lost or retired key from SSH keys. Revocation keeps its fingerprint reserved permanently; the same fingerprint cannot be re-enrolled as a new key. The result distinguishes the policy change from termination of affected Git sessions. Add a genuinely new key when replacing one.</p>
 <h2 class="pt-lg border-t border-light" id="manage-accounts">Manage accounts</h2>
 <p>Service administrators can create users, enroll or change email, enable/disable accounts and assign service administration. Users manage their own keys. Repository administration does not grant account administration or access to other people's keys.</p>
+<p>In <strong>Users → New user</strong>, select <strong>Send invitation email</strong> to invite someone. Assign repository roles separately. To update an existing user, select their name. Use <strong>Show disabled users</strong> to include disabled accounts in the list.</p>
 <p>Account edits invalidate existing browser sessions and pending codes. Disabling an account also changes its effective Git access. Preserve an existing identity when changing email rather than creating a replacement user with disconnected ownership.</p>
 <h2 class="pt-lg border-t border-light" id="sessions-and-recovery">Sessions and recovery</h2>
-<p>Sessions last at most twelve hours and survive ordinary daemon restarts. Sign-out revokes that session. Each request checks current account state and permissions. The essentials update also revokes the prior cookie after successful reauthentication; full-instance recovery invalidates restored sessions and login codes.</p>
+<p>Sessions last up to 30 days and survive ordinary daemon restarts. Each request checks current account state and permissions. Sign out on shared devices. Successful reauthentication revokes the prior session, and full-instance recovery invalidates restored sessions and login codes.</p>
 <p>If mail is unavailable or enrollment is wrong, an operator must use the authenticated local CLI on the existing identity. There is no public recovery bypass. See <a href="/docs/troubleshooting">troubleshooting</a>.</p>

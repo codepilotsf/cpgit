@@ -1,66 +1,39 @@
 <!-- itsy
 title: Installation
-description: From a fresh Linux server to your first repository.
+description: Install cpgit on Linux with guided setup for HTTPS, storage, email and Git SSH.
 layout: /docs.layout.html
 -->
-  <p>One package installs the Git service and its browser console. Start with a fresh Linux server, check the plan, then install.</p>
-  <p class="text-sm text-dark">Original 0.1.0 preview. Offline instance backups, Status and code browsing require a <a href="/docs/development">newer source build</a>. The installer passes local checks; fresh-host installer acceptance remains pending. The newer existing-service deployment has separate <a href="/docs#verified-deployment">HTTPS, SMTP and recovery evidence</a>.</p>
-  <section aria-labelledby="before-heading">
-    <h2 class="pt-lg border-t border-light" id="before-heading">Before you start</h2>
-    <ul>
-      <li>Linux with systemd, Git, OpenSSH server and Python 3.11 or newer.</li>
-      <li>A domain pointing to your server, with ports 80 and 443 available.</li>
-      <li>An empty, dedicated ext4 or XFS block filesystem, already mounted at a path such as <code>/srv/cpgit</code>. A regular directory is insufficient.</li>
-      <li>An SMTP relay for emailed sign-in codes, and your administrator email address.</li>
-    </ul>
-    <p>The installer checks prerequisites but does not install OS packages, prepare disks or change DNS. It refuses existing installations and service accounts.</p>
-  </section>
-  <section aria-labelledby="package-heading">
-    <h2 class="pt-lg border-t border-light" id="package-heading">1. Get the package</h2>
-    <p>This preview provides a Linux x86-64 build, built on Ubuntu 26.04. Use a matching architecture and compatible libc, or build from source on your target system.</p>
-    <div class="flex flex-wrap gap-sm my-sm">
-      <a class="ui-button ui-brand-1" href="/downloads/cpgit-0.1.0-linux-x86_64.tar.gz" download>Download preview package</a>
-      <a class="ui-button" href="/downloads/cpgit-0.1.0-linux-x86_64.tar.gz.sha256" download>SHA-256 checksum</a>
-    </div>
-    <p>Copy both files to the server. From their directory:</p>
-    <pre class="border border-light" id="unpack-command" tabindex="0"><code>sha256sum -c cpgit-0.1.0-linux-x86_64.tar.gz.sha256
-mkdir cpgit
-tar -xzf cpgit-0.1.0-linux-x86_64.tar.gz -C cpgit
-cd cpgit</code></pre>
-    <button type="button" data-copy="unpack-command">Copy commands</button>
-  </section>
-  <section aria-labelledby="configure-heading">
-    <h2 class="pt-lg border-t border-light" id="configure-heading">2. Configure email</h2>
-    <p>Create a private SMTP configuration from the included example:</p>
-    <pre class="border border-light" id="mail-command" tabindex="0"><code>sudo install -m 600 config/mail.example.toml /root/cpgit-mail.toml
-sudoedit /root/cpgit-mail.toml</code></pre>
-    <button type="button" data-copy="mail-command">Copy commands</button>
-    <p>Fill in your SMTP server, sender and credentials. The default uses required STARTTLS on port 587; verified implicit TLS on port 465 is also supported. Keep this file private.</p>
-  </section>
-  <section aria-labelledby="plan-heading">
-    <h2 class="pt-lg border-t border-light" id="plan-heading">3. Review and install</h2>
-    <p>Replace the example domain, email and mounted data path. Check the read-only plan first:</p>
-    <pre class="border border-light" id="plan-command" tabindex="0"><code>sudo python3 install.py --plan \
-  --data-root /srv/cpgit \
-  --domain git.example.com \
-  --admin-email you@example.com \
-  --mail-config /root/cpgit-mail.toml</code></pre>
-    <button type="button" data-copy="plan-command">Copy plan command</button>
-    <p>When the plan passes and DNS and ports are ready, install with the same values:</p>
-    <pre class="border border-light" id="apply-command" tabindex="0"><code>sudo python3 install.py --apply --acme-production \
-  --data-root /srv/cpgit \
-  --domain git.example.com \
-  --admin-email you@example.com \
-  --mail-config /root/cpgit-mail.toml</code></pre>
-    <button type="button" data-copy="apply-command">Copy install command</button>
-    <p><code>--apply</code> creates OS identities, configuration and services. <code>--acme-production</code> requests a trusted certificate and accepts the certificate authority’s terms. Omitting that flag uses ACME staging certificates, which browsers do not trust.</p>
-  </section>
-  <section aria-labelledby="signin-heading">
-    <h2 class="pt-lg border-t border-light" id="signin-heading">Open the console</h2>
-    <p>Visit your configured HTTPS domain and sign in with the administrator email you supplied. Enter the emailed code, create a repository, add your personal SSH public key, and copy the clone URL.</p>
-    <p>Git SSH uses port 2222 by default. Administrative SSH is preserved. Choose another unused Git port with <code>--ssh-port</code>.</p>
-    <h3>Already using an HTTPS reverse proxy?</h3>
-    <p>Add <code>--mode proxy --http-port 8080</code> to both installer commands and omit <code>--acme-production</code>. Forward your existing HTTPS proxy to <code>127.0.0.1:8080</code> and preserve the original Host. The public browser address stays HTTPS.</p>
-    <h3>Already running cpgit?</h3>
-    <p>This installer is for fresh hosts. Existing installations need an upgrade that preserves identities, repository storage and SSH configuration. Follow <a href="/docs/configuration#existing-installations">the existing-installation upgrade guide</a>.</p>
-  </section>
+<section aria-labelledby="install-heading">
+  <h2 class="pt-lg border-t border-light" id="install-heading">Run the guided installer</h2>
+  <p>On a Debian 12+ or Ubuntu 24.04+ server with systemd and <code>curl</code>, open a terminal as a user with <code>sudo</code> and run:</p>
+  <pre class="border border-light" id="install-command" tabindex="0"><code>curl -fsSL https://codepilot.com/cpgit | sh</code></pre>
+  <button type="button" data-copy="install-command">Copy install command</button>
+  <p>The installer asks before adding missing packages or Rust, builds the current source and opens the setup wizard. You can <a href="https://github.com/codepilotsf/cpgit/blob/main/scripts/bootstrap.sh">read the bootstrap script</a> before running it.</p>
+</section>
+<section aria-labelledby="before-heading">
+  <h2 class="pt-lg border-t border-light" id="before-heading">Before you start</h2>
+  <ul>
+    <li><strong>Browser access.</strong> When TCP ports 80 and 443 are free, cpgit can handle HTTPS through Let’s Encrypt. Point a DNS hostname at your server and make both ports reachable. If either port is occupied or you prefer to handle HTTPS yourself, choose a free local port. cpgit binds it on <code>127.0.0.1</code>. Set up HTTPS separately before signing in.</li>
+    <li><strong>Git storage.</strong> Use an empty, mounted ext4 or XFS block filesystem, or let the installer allocate a fixed-size ext4 volume from free space on a single-disk server.</li>
+    <li><strong>Email.</strong> Have your administrator email and SMTP relay details ready. Use required STARTTLS on port 587 or verified implicit TLS on port 465.</li>
+  </ul>
+  <p>The wizard checks ports and storage, can test SMTP without sending email, and shows the full installation plan before applying it. It refuses existing cpgit installations. For an upgrade, use the <a href="/docs/configuration#existing-installations">operator guides</a>.</p>
+</section>
+<section aria-labelledby="signin-heading">
+  <h2 class="pt-lg border-t border-light" id="signin-heading">Open the console</h2>
+  <p>Open your configured HTTPS address and sign in with the eight-digit code sent to your administrator email. Add a personal public key under <strong>My SSH keys</strong>, then create or import a repository and copy its SSH clone URL.</p>
+  <p>Git SSH uses port <strong>2222</strong> by default. The wizard lets you choose another unused port and preserves administrative SSH.</p>
+</section>
+<section aria-labelledby="plan-heading">
+  <h2 class="pt-lg border-t border-light" id="plan-heading">Build an archive or install non-interactively</h2>
+  <p>Use the <a href="/docs/development">source and packaging guide</a> to build an archive for your server. The <a href="https://github.com/codepilotsf/cpgit/blob/main/docs/web.md#fresh-installation-package">installer reference</a> covers read-only plans, private SMTP configuration and non-interactive installation.</p>
+</section>
+<section aria-labelledby="package-heading">
+  <h2 class="pt-lg border-t border-light" id="package-heading">Original 0.1.0 preview</h2>
+  <p>This archived Linux x86-64 package was built on Ubuntu 26.04 and predates the current guided installer and feature set. Use the source installer above for the current build.</p>
+  <div class="flex flex-wrap gap-sm my-sm">
+    <a class="ui-button" href="/downloads/cpgit-0.1.0-linux-x86_64.tar.gz" download>Download preview archive</a>
+    <a class="ui-button" href="/downloads/cpgit-0.1.0-linux-x86_64.tar.gz.sha256" download>SHA-256 checksum</a>
+  </div>
+  <p>Fresh-host installation and live certificate issuance remain acceptance checks. See the <a href="/docs#verified-deployment">dated deployment evidence</a> for a separately verified existing-service upgrade.</p>
+</section>
