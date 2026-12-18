@@ -13,7 +13,7 @@ description: Run cpgit on Linux. Clone and push over SSH, browse code and manage
     <p class="text-sm text-dark mb-0">Free and open source under the <a class="text-darker" href="/license.txt">MIT license</a>.</p>
   </div>
   <figure class="flex-1 min-w-0 w-full m-0">
-    <a class="block p-xs border border-light rounded bg-lighter" href="/images/management-console.png?v=6d501cc" aria-label="Open the full repository management screenshot">
+    <a class="block p-xs border border-light rounded bg-lighter" href="/images/management-console.png?v=6d501cc" data-screenshot aria-label="Enlarge the repository management screenshot">
       <img class="block w-full h-auto rounded" src="/images/management-console.png?v=6d501cc" width="1440" height="900" alt="The cpgit console with a list of private repositories and the selected repository’s access, storage, and SSH clone URL.">
     </a>
     <figcaption class="text-sm text-dark mt-xs">The repository console with sample data.</figcaption>
@@ -26,7 +26,7 @@ description: Run cpgit on Linux. Clone and push over SSH, browse code and manage
     <p>Create a repository in the console, copy its SSH URL, and push from your usual Git client. Then open the repository to read the code and see what changed.</p>
     <div class="flex flex-col lg:flex-row items-center gap-lg mt-lg">
       <figure class="flex-1 min-w-0 w-full m-0">
-        <a class="block border border-light rounded bg-white" href="/images/repository-browser.png" aria-label="Open the full code browser screenshot">
+        <a class="block border border-light rounded bg-white" href="/images/repository-browser.png" data-screenshot aria-label="Enlarge the code browser screenshot">
           <img class="block w-full h-auto rounded" src="/images/repository-browser.png" width="1120" height="780" loading="lazy" decoding="async" alt="The Code tab of a sample repository, with a branch picker, latest commit, file tree, and rendered README.">
         </a>
         <figcaption class="text-sm text-dark mt-xs">The Code tab shows the branch, latest commit, and README.</figcaption>
@@ -113,3 +113,12 @@ description: Run cpgit on Linux. Clone and push over SSH, browse code and manage
     </div>
   </div>
 </section>
+
+<dialog id="screenshot-lightbox" class="m-auto h-screen max-h-screen w-full max-w-full overflow-hidden border-none bg-black bg-opacity-80 p-sm" aria-label="Screenshot preview">
+  <div class="pointer-events-none flex h-full flex-col gap-xs">
+    <form method="dialog" class="self-end">
+      <button type="submit" class="pointer-events-auto" autofocus>Close</button>
+    </form>
+    <div data-screenshot-frame class="flex min-h-0 flex-1 items-center justify-center"></div>
+  </div>
+</dialog>

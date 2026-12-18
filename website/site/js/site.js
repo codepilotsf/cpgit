@@ -1,4 +1,28 @@
 'use strict';
+
+const lightbox = document.getElementById('screenshot-lightbox');
+if (typeof lightbox?.showModal === 'function') {
+  const frame = lightbox.querySelector('[data-screenshot-frame]');
+  const image = new Image();
+  image.className = 'pointer-events-auto h-auto w-auto max-h-full max-w-full rounded';
+  frame.append(image);
+
+  document.querySelectorAll('a[data-screenshot]').forEach(link => {
+    link.setAttribute('aria-haspopup', 'dialog');
+    link.addEventListener('click', event => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      image.alt = link.querySelector('img').alt;
+      image.src = link.href;
+      lightbox.showModal();
+    });
+  });
+
+  lightbox.addEventListener('click', event => {
+    if (event.target === lightbox) lightbox.close();
+  });
+}
+
 document.addEventListener('click', async event => {
   const button = event.target.closest('button[data-copy]');
   if (!button) return;
