@@ -70,7 +70,7 @@ On a Debian 12+ or Ubuntu 24.04+ server with `curl` installed, open a terminal
 as a user with `sudo` and run the command below.
 
 ```sh
-curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/codepilotsf/cpgit/main/scripts/bootstrap.sh | sh
+curl -fsSL https://codepilot.com/cpgit | sh
 ```
 
 The [bootstrap script](scripts/bootstrap.sh) checks for Git, OpenSSH, Python,

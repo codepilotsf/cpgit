@@ -65,10 +65,11 @@ SMTP relay; this package does not create an email-provider account.
 On a Linux systemd host with `curl` installed, run:
 
 ```sh
-curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/codepilotsf/cpgit/main/scripts/bootstrap.sh | sh
+curl -fsSL https://codepilot.com/cpgit | sh
 ```
 
-The bootstrap offers to install missing OS packages on Debian and Ubuntu.
+The short URL redirects to the bootstrap script on GitHub. The bootstrap
+offers to install missing OS packages on Debian and Ubuntu.
 Use Debian 12+, Ubuntu 24.04+, or install the equivalent dependencies yourself
 on another systemd distribution (including Python 3.11+). With permission,
 the bootstrap installs the pinned Rust toolchain for the current user. It
