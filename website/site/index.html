@@ -102,9 +102,13 @@ description: Run cpgit on Linux. Clone and push over SSH, browse code and manage
       <p class="mb-sm">The guided installer runs on Debian 12+ and Ubuntu 24.04+ with systemd. Have <code>curl</code>, <code>sudo</code> access, and an SMTP relay ready. The wizard checks dependencies and guides you through HTTPS, Git storage, and email sign-in.</p>
       <a class="ui-button ui-brand-1" href="/docs/install">Installation guide</a>
     </div>
-    <div class="flex-1 min-w-0 w-full p-sm rounded border border-light bg-white">
-      <pre class="border border-light mt-0 mb-sm whitespace-pre-wrap break-words" id="home-install-command" tabindex="0"><code>curl -fsSL https://codepilot.com/cpgit | sh</code></pre>
-      <button type="button" data-copy="home-install-command" class="text-sm">Copy install command</button>
+    <div class="flex-1 min-w-0 w-full">
+      <div class="flex items-center gap-xs p-xs rounded border border-light bg-white">
+        <pre class="flex-1 min-w-0 m-0 p-xs bg-white whitespace-pre-wrap break-words" id="home-install-command" tabindex="0"><code>curl -fsSL https://codepilot.com/cpgit | sh</code></pre>
+        <button type="button" data-copy="home-install-command" class="flex-none px-sm" aria-label="Copy install command" title="Copy install command">
+          {icon copy}
+        </button>
+      </div>
       <p id="copy-status" role="status" aria-live="polite" class="text-sm text-dark mt-xs mb-0"></p>
     </div>
   </div>
