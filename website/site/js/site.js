@@ -28,7 +28,7 @@ document.addEventListener('click', async event => {
   if (!button) return;
   const source = document.getElementById(button.dataset.copy);
   if (!source) return;
-  const status = document.getElementById('copy-status');
+  const status = document.getElementById(`${source.id}-status`) ?? document.getElementById('copy-status');
   try {
     await navigator.clipboard.writeText(source.textContent);
     if (status) status.textContent = 'Copied to clipboard.';
