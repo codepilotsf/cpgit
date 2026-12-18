@@ -46,12 +46,10 @@ and non-UTF-8 filesystem names fail backup safely. Recreate the fixed binary/hoo
 symlinks from the reviewed package; do not inventory executable symlinks.</p>
 <p>Excluded unless explicitly inventoried: OS/packages/binaries, DNS/firewall state,
 remote storage credentials, other applications, logs outside data_root, external
-snapshots, and all changes after the backup. Keep the matching reviewed binary,
-installation package, inventory and recovery encryption key off-server too. The
-current format requires the exact service version and schema 7. Restore schema 5
-or 6 archives with the matching older binary. A backup contains old secrets and revocation state:
-reapply all revocations/denies since its timestamp before reopening access.
-A later purge does not erase copies in older backups.</p>
+snapshots, and all changes after the backup. Keep the binary used to make the
+backup, installation package, inventory and recovery encryption key off-server.
+Reapply revocations and denies made after the backup before reopening access.
+Backups taken before a purge may still contain the repository.</p>
 <h2 class="pt-lg border-t border-light" id="maintenance-window-and-creation">Maintenance window and creation</h2>
 <ol>
 <li>
@@ -168,6 +166,5 @@ private management isolation. Open access only after these pass. Endpoint/DNS an
 client-remote changes require their own authorization. A rootless local rehearsal
 cannot establish replacement-host isolation, quotas or public TLS.</p>
 
-<h2 class="pt-lg border-t border-light" id="verified-off-server-recovery">Verified off-server recovery, 15 November 2026</h2>
-<p>The deployed essentials build produced a full production backup with 1,722 entries and 2,615,604,983 bytes. Its SHA-256 was <code>dc91dd80a831423ed8b060eb7521122de0c4ae8ab91f220866cfb93d725128fd</code>. The archive was encrypted, transferred off the Git server to a separate host, and restored into a fresh, network-isolated offline recovery tree. Native full Git fsck and SQLite validation passed.</p>
-<p>This advances the evidence beyond the earlier encrypted loopback rehearsal. It verifies the production backup, off-server transfer and offline restoration. It does not establish a public replacement-host boot/cutover, recurring backups or retention. Those require deliberate setup and acceptance using the procedures above. Keep encryption keys separate and validate the target volume, identities and current revocations before reopening access.</p>
+<h2 class="pt-lg border-t border-light" id="verified-off-server-recovery">Test off-server recovery</h2>
+<p>Retrieve an encrypted backup from off-server storage and restore it into an empty, isolated recovery directory. Verify repository refs and Git integrity, check the SQLite database, and confirm the recovered inventory includes the keys and configuration needed to start the service.</p>

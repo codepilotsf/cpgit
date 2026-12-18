@@ -4,7 +4,7 @@ description: Start with the failed step, then inspect the service state before r
 layout: /docs.layout.html
 -->
 <h2 class="pt-lg border-t border-light" id="installer-refuses-the-host">Installer refuses the host</h2>
-<p>Read the prerequisite failures in the wizard or run <code>--plan</code>. Use an empty, dedicated ext4 or XFS block filesystem, or let the installer allocate a fixed-size ext4 volume. Existing service accounts or files require the <a href="/docs/configuration#existing-installations">upgrade path</a>.</p>
+<p>Read the prerequisite failures in the wizard or run <code>--plan</code>. Use an empty, dedicated ext4 or XFS block filesystem, or let the installer allocate a fixed-size ext4 volume. If the check finds existing service accounts or files, inspect them before retrying.</p>
 <p>The bootstrap asks before installing missing OS packages or Rust. A failed apply retains state for inspection. Check the reported issue and systemd logs before retrying.</p>
 <h2 class="pt-lg border-t border-light" id="browser-cannot-connect">Browser cannot connect</h2>
 <p>Check service status and listeners. In automatic HTTPS mode, DNS must resolve to the host and TCP ports 80 and 443 must be reachable. TLS-ALPN validation needs port 443 on the cpgit listener. With the custom local port, configure your own HTTPS before opening the console.</p>

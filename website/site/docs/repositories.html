@@ -23,6 +23,6 @@ layout: /docs.layout.html
 <p>These actions do not recover a lost disk or undo a force-push. Use <a href="/docs/backup-recovery">full-instance recovery</a> for disaster recovery, and protect important Git history through your own operational policy.</p>
 <h2 class="pt-lg border-t border-light" id="permanent-purge">Permanent purge</h2>
 <p>Only a service admin can permanently purge. It requires the exact current display name, expected version and stable operation identity. The service drains sessions/jobs and durably removes the repository and its owned artifacts. Failure keeps its access fence for explicit operator recovery.</p>
-<p>Purge is irreversible. It is never automatic or a storage-pressure remedy. Older backups may still contain the repository. Repository admins cannot perform this action.</p>
+<p>Purge is irreversible. It is never automatic or a storage-pressure remedy. Backups taken before the purge may still contain the repository. Repository admins cannot perform this action.</p>
 <h2 class="pt-lg border-t border-light" id="operations-and-stale-edits">Operations and stale edits</h2>
 <p>Creation, lifecycle and exports return durable operation records. <strong>Pending</strong> and <strong>running</strong> are not completion; HTTP 202 means accepted. Check the final completed/failed result. A stale version is rejected rather than silently overwriting another edit. Inspect a failed operation before retrying; see <a href="/docs/status">Status</a>.</p>

@@ -17,7 +17,7 @@ layout: /docs.layout.html
     <li><strong>Git storage.</strong> Use an empty, mounted ext4 or XFS block filesystem, or let the installer allocate a fixed-size ext4 volume from free space on a single-disk server.</li>
     <li><strong>Email.</strong> Have your administrator email and SMTP relay details ready. Use required STARTTLS on port 587 or verified implicit TLS on port 465.</li>
   </ul>
-  <p>The wizard checks ports and storage, can test SMTP without sending email, and shows the full installation plan before applying it. It refuses existing cpgit installations. For an upgrade, use the <a href="/docs/configuration#existing-installations">operator guides</a>.</p>
+  <p>Start on a host without an existing cpgit installation. The wizard checks ports and storage, can test SMTP without sending email, and shows the full installation plan before applying it.</p>
 </section>
 <section aria-labelledby="signin-heading">
   <h2 class="pt-lg border-t border-light" id="signin-heading">Open the console</h2>
@@ -27,13 +27,4 @@ layout: /docs.layout.html
 <section aria-labelledby="plan-heading">
   <h2 class="pt-lg border-t border-light" id="plan-heading">Build an archive or install non-interactively</h2>
   <p>Use the <a href="/docs/development">source and packaging guide</a> to build an archive for your server. The <a href="https://github.com/codepilotsf/cpgit/blob/main/docs/web.md#fresh-installation-package">installer reference</a> covers read-only plans, private SMTP configuration and non-interactive installation.</p>
-</section>
-<section aria-labelledby="package-heading">
-  <h2 class="pt-lg border-t border-light" id="package-heading">Original 0.1.0 preview</h2>
-  <p>This archived Linux x86-64 package was built on Ubuntu 26.04 and predates the current guided installer and feature set. Use the source installer above for the current build.</p>
-  <div class="flex flex-wrap gap-sm my-sm">
-    <a class="ui-button" href="/downloads/cpgit-0.1.0-linux-x86_64.tar.gz" download>Download preview archive</a>
-    <a class="ui-button" href="/downloads/cpgit-0.1.0-linux-x86_64.tar.gz.sha256" download>SHA-256 checksum</a>
-  </div>
-  <p>Fresh-host installation and live certificate issuance remain acceptance checks. See the <a href="/docs#verified-deployment">dated deployment evidence</a> for a separately verified existing-service upgrade.</p>
 </section>

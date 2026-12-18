@@ -1,16 +1,14 @@
 # cpgit public website
 
-An ItsyKit 0.22.0 site using ordinary HTML/CSS and minimal JavaScript. Product
+An ItsyKit site using ordinary HTML/CSS and minimal JavaScript. Product
 truth and the shared design system live at the parent repository root. The
 owner chose the GUI-first layout with the real console image at its original
 proportions and messaging about simplicity and Rust.
 
 ## Local preview
 
-The owner-approved Linux x86-64 preview package and checksum are committed under
-`site/downloads/`, so a checkout includes the exact published bytes. Do not
-rebuild or replace that version in place. A new preview/release needs a new
-versioned filename, checksum and separate publication authorization.
+Keep the published artifacts under `site/downloads/` byte-for-byte intact.
+New artifacts require a distinct filename, checksum and publication authorization.
 
 Build local packages separately from the repository root with
 `bash scripts/package`. That command collects the locked native build's
@@ -53,8 +51,7 @@ no administrator email is configured.
 ## Publication and deployment
 
 The site and service share [one GitHub repository](https://github.com/codepilotsf/cpgit).
-The header uses the GitHub mark from ItsyKit’s existing
-MIT-licensed navigation. Keep the 0.1.0 installer labeled as a preview.
+The header uses the GitHub mark from ItsyKit’s MIT-licensed navigation.
 Verify fresh-host installation independently before making support claims.
 
 Building the website locally does not publish a release. Use disposable
