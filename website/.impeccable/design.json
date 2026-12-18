@@ -218,14 +218,6 @@
       "css": ".ds-command{font-family:ui-monospace,monospace;font-size:.9em;line-height:1.6;padding:var(--space-sm);background:var(--lighter);color:var(--black);border-radius:var(--rounded);overflow-x:auto}.ds-command code{font:inherit}"
     },
     {
-      "name": "Capability table",
-      "kind": "custom",
-      "refersTo": "capability-table",
-      "description": "Linked feature names in pale row headings and a plain description for each feature.",
-      "html": "<table class=\"ds-table\"><tbody><tr><th scope=\"row\"><a href=\"/docs/browsing\">Browse code</a></th><td>Open a repository to read files, rendered READMEs, and commit diffs. Copy its SSH URL to clone or push.</td></tr><tr><th scope=\"row\"><a href=\"/docs/users-and-keys\">Manage access</a></th><td>Invite users by email and assign reader, writer, or repository admin roles. Users sign in with an email code and use personal SSH keys for Git.</td></tr></tbody></table>",
-      "css": ".ds-table{width:100%;border-collapse:collapse;text-align:start;font-family:var(--font-body);font-size:var(--text-base);line-height:1.6;color:var(--black)}.ds-table th,.ds-table td{padding:var(--space-xs);border-bottom:1px solid var(--light)}.ds-table th{background:var(--lighter);font-weight:600}.ds-table th{text-align:left;vertical-align:top}.ds-table a{color:var(--brand-1);text-decoration:underline}"
-    },
-    {
       "name": "Documentation navigation",
       "kind": "nav",
       "refersTo": "docs-navigation",

@@ -7,7 +7,7 @@ document.addEventListener('click', async event => {
   const status = document.getElementById('copy-status');
   try {
     await navigator.clipboard.writeText(source.textContent);
-    if (status) status.textContent = 'Copied. Replace the example values before running.';
+    if (status) status.textContent = 'Copied to clipboard.';
     button.textContent = 'Copied';
   } catch {
     if (status) status.textContent = 'Copy unavailable. Select the command text and copy it manually.';

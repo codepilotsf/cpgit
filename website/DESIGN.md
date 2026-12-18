@@ -94,9 +94,6 @@ components:
     typography: '{typography.code}'
     rounded: '{rounded.control}'
     padding: '{spacing.sm}'
-  capability-table:
-    typography: '{typography.body}'
-    width: 100%
   product-image:
     rounded: '{rounded.control}'
     width: 100%
@@ -123,6 +120,7 @@ Don't:
 Do:
 - Do inherit the parent identity and scope this extension to website/.
 - Do use shared defaults and supported Prewind utilities for layout.
+- Do pair homepage workflows with relevant product screens and use small guide links after the explanation.
 - Do preserve screenshot proportions, alternative text and the full-size link.
 - Do retain native navigation, visible focus and reduced-motion behavior.
 - Do keep code overflow local and commands readable without JavaScript.

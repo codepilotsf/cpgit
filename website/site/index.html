@@ -1,44 +1,111 @@
 <!-- itsy
-title: Simple Git hosting. Built in Rust.
-description: Host private Git repositories on your own Linux server. Browse code, manage access, and back up the service. Free and MIT licensed.
+title: Private Git hosting on your server
+description: Run cpgit on Linux. Clone and push over SSH, browse code and manage access in your browser, and back up the whole service.
 -->
-<section class="container pt-md pb-lg">
-  <div class="text-center">
-    <h1 class="mt-0 font-bold">Simple Git hosting. Built in Rust.</h1>
-    <p class="mx-auto max-w-text">Host private repositories on your own Linux server. Clone and push with Git over SSH, and manage repositories and access in your browser.</p>
-    <div class="flex flex-wrap items-center justify-center gap-md my-md">
+<section class="container flex flex-col lg:flex-row items-center gap-lg py-xl" aria-labelledby="hero-heading">
+  <div class="flex-1 min-w-0">
+    <h1 id="hero-heading" class="mt-0">Private Git hosting on your server</h1>
+    <p class="text-lg">Run cpgit on Linux. Clone and push over SSH, then browse code, manage repositories, and grant access from your browser.</p>
+    <div class="flex flex-wrap items-center gap-sm mt-md">
       <a class="ui-button ui-brand-1" href="/docs/install">Install cpgit</a>
-      <a class="text-sm" href="/license.txt">MIT license</a>
+      <a class="ui-button" href="/docs">Read the docs</a>
     </div>
+    <p class="text-sm text-dark mb-0">Free and open source under the <a class="text-darker" href="/license.txt">MIT license</a>.</p>
   </div>
-  <figure class="m-0">
-    <a href="/images/management-console.png?v=6d501cc" aria-label="Open the management console screenshot at full size">
-      <img class="w-full h-auto border border-light rounded" src="/images/management-console.png?v=6d501cc" width="1440" height="900" alt="The cpgit console showing the repository list, access roles, storage and the selected repository’s SSH clone URL.">
+  <figure class="flex-1 min-w-0 w-full m-0">
+    <a class="block p-xs border border-light rounded bg-lighter" href="/images/management-console.png?v=6d501cc" aria-label="Open the full repository management screenshot">
+      <img class="block w-full h-auto rounded" src="/images/management-console.png?v=6d501cc" width="1440" height="900" alt="The cpgit console with a list of private repositories and the selected repository’s access, storage, and SSH clone URL.">
     </a>
-    <figcaption class="text-center text-dark text-sm mt-xs">The repository list and details panel with example data.</figcaption>
+    <figcaption class="text-sm text-dark mt-xs">The repository console with sample data.</figcaption>
   </figure>
 </section>
-<section id="features" class="container pb-lg" aria-labelledby="features-heading">
-  <h2 id="features-heading" class="mt-0">What you can do with cpgit</h2>
-  <table aria-labelledby="features-heading">
-    <tbody>
-      <tr><th scope="row" class="text-left align-top"><a href="/docs/browsing">Browse code</a></th><td>Open a repository to read files, rendered READMEs, and commit diffs. Copy its SSH URL to clone or push.</td></tr>
-      <tr><th scope="row" class="text-left align-top"><a href="/docs/users-and-keys">Manage access</a></th><td>Invite users by email and assign reader, writer, or repository admin roles. Users sign in with an email code and use personal SSH keys for Git.</td></tr>
-      <tr><th scope="row" class="text-left align-top"><a href="/docs/pull-requests">Pull requests</a></th><td>Compare branches, open proposals, and comment from a Git checkout. Submit reviews and fast-forward merges through the management API.</td></tr>
-      <tr><th scope="row" class="text-left align-top"><a href="/docs/import-export">Import and export</a></th><td>Import a public or private repository over HTTPS, or move branches and tags with checksummed Git bundles.</td></tr>
-      <tr><th scope="row" class="text-left align-top"><a href="/docs/repositories#archive-delete-and-restore">Archive and restore</a></th><td>Archive a repository to make it read-only. Delete it to block access and retain its data for recovery.</td></tr>
-      <tr><th scope="row" class="text-left align-top"><a href="/docs/status">Status and storage</a></th><td>Check free space and repository quotas, follow jobs, and see who changed access in the audit log.</td></tr>
-      <tr><th scope="row" class="text-left align-top"><a href="/docs/backup-recovery">Back up the server</a></th><td>Create and verify an offline backup with the repositories, their access rules, and service data.</td></tr>
-    </tbody>
-  </table>
+
+<section id="features" class="bg-lighter border-t border-b border-light" aria-labelledby="workflow-heading">
+  <div class="container py-xl">
+    <h2 id="workflow-heading" class="mt-0">From the first push to code review</h2>
+    <p>Create a repository in the console, copy its SSH URL, and push from your usual Git client. Then open the repository to read the code and see what changed.</p>
+    <div class="flex flex-col lg:flex-row items-center gap-lg mt-lg">
+      <figure class="flex-1 min-w-0 w-full m-0">
+        <a class="block border border-light rounded bg-white" href="/images/repository-browser.png" aria-label="Open the full code browser screenshot">
+          <img class="block w-full h-auto rounded" src="/images/repository-browser.png" width="1120" height="780" loading="lazy" decoding="async" alt="The Code tab of a sample repository, with a branch picker, latest commit, file tree, and rendered README.">
+        </a>
+        <figcaption class="text-sm text-dark mt-xs">The Code tab shows the branch, latest commit, and README.</figcaption>
+      </figure>
+      <div class="flex-1 min-w-0 w-full">
+        <div class="pb-sm border-b border-light">
+          <h3 class="mt-0">Browse files and commits</h3>
+          <p class="mb-xs">Switch branches, open files, and read rendered READMEs. The Commits tab shows history and per-file diffs.</p>
+          <a class="text-sm text-darker font-semibold" href="/docs/browsing">Code browsing guide</a>
+        </div>
+        <div class="py-sm border-b border-light">
+          <h3 class="mt-0">Work with pull requests</h3>
+          <p class="mb-xs">Use <code>cpgit-pr</code> to compare branches, open pull requests, and comment from your checkout. Review decisions and fast-forward merges go through the management API.</p>
+          <a class="text-sm text-darker font-semibold" href="/docs/pull-requests">Pull request guide</a>
+        </div>
+        <div class="pt-sm">
+          <h3 class="mt-0">Bring your existing repositories</h3>
+          <p class="mb-xs">Import an HTTPS clone URL, including private repositories with a read token. Use Git bundles with a checksum manifest to move branches and tags between servers.</p>
+          <a class="text-sm text-darker font-semibold" href="/docs/import-export">Import and export guide</a>
+        </div>
+      </div>
+    </div>
+  </div>
 </section>
-<section class="container py-lg border-t border-light" aria-labelledby="start-heading">
-  <h2 id="start-heading" class="mt-0">Set up cpgit</h2>
-  <ol class="flex flex-col md:flex-row gap-lg pl-md max-w-full">
-    <li class="flex-1 mt-0"><strong>Run the installer</strong><p>It checks for missing dependencies, asks before adding them, and builds cpgit.</p></li>
-    <li class="flex-1 mt-0"><strong>Configure the service</strong><p>Choose your hostname, HTTPS setup, and Git storage. Enter the SMTP details for sign-in emails.</p></li>
-    <li class="flex-1 mt-0"><strong>Create a repository</strong><p>Review the install plan, sign in, and add your public SSH key. You can create a repository or import one.</p></li>
-  </ol>
-  <p class="text-sm text-dark">Guided setup is available for Debian 12+ and Ubuntu 24.04+. You’ll need <code>curl</code> and an SMTP relay.</p>
-  <a class="ui-button ui-brand-1" href="/docs/install">Install cpgit</a>
+
+<section class="container flex flex-col md:flex-row items-start gap-lg py-xl" aria-labelledby="access-heading">
+  <div class="flex-1 min-w-0">
+    <h2 id="access-heading" class="mt-0">Give each person the access they need</h2>
+    <p>Invite people by email. They sign in to the console with a one-time code and register a personal SSH key for Git. Set their role separately for each repository.</p>
+    <a class="text-sm text-darker font-semibold" href="/docs/permissions">Permissions guide</a>
+  </div>
+  <dl class="flex-1 w-full m-0 border-t border-light">
+    <div class="py-sm border-b border-light">
+      <dt class="font-semibold">Reader</dt>
+      <dd class="m-0 text-dark">Clone, fetch, and browse the repository.</dd>
+    </div>
+    <div class="py-sm border-b border-light">
+      <dt class="font-semibold">Writer</dt>
+      <dd class="m-0 text-dark">Read the repository and push changes while it’s active.</dd>
+    </div>
+    <div class="py-sm border-b border-light">
+      <dt class="font-semibold">Repository admin</dt>
+      <dd class="m-0 text-dark">Manage the repository’s members, settings, lifecycle, and exports.</dd>
+    </div>
+  </dl>
+</section>
+
+<section class="container py-xl border-t border-light" aria-labelledby="operate-heading">
+  <h2 id="operate-heading" class="mt-0">Look after the service</h2>
+  <div class="flex flex-col md:flex-row gap-lg mt-md">
+    <div class="flex-1 min-w-0">
+      <h3 class="mt-0">See what’s running</h3>
+      <p class="mb-xs">Check free bytes and inodes, review repository quotas, and follow background jobs. The audit log records access changes and Git operations.</p>
+      <a class="text-sm text-darker font-semibold" href="/docs/status">Status and storage guide</a>
+    </div>
+    <div class="flex-1 min-w-0">
+      <h3 class="mt-0">Archive or restore</h3>
+      <p class="mb-xs">Archive a repository to make it read-only. Soft deletion blocks access and keeps the data. A restored repository starts out archived.</p>
+      <a class="text-sm text-darker font-semibold" href="/docs/repositories#archive-delete-and-restore">Repository lifecycle guide</a>
+    </div>
+    <div class="flex-1 min-w-0">
+      <h3 class="mt-0">Back up the whole instance</h3>
+      <p class="mb-xs">An offline backup includes repositories, accounts, permissions, and audit records. Verify the archive, encrypt a copy for off-server storage, and rehearse a restore.</p>
+      <a class="text-sm text-darker font-semibold" href="/docs/backup-recovery">Backup and recovery guide</a>
+    </div>
+  </div>
+</section>
+
+<section class="bg-brand-1-light border-t border-light" aria-labelledby="start-heading">
+  <div class="container flex flex-col md:flex-row items-center gap-lg py-lg">
+    <div class="flex-1 min-w-0">
+      <h2 id="start-heading" class="mt-0">Install cpgit on Linux</h2>
+      <p class="mb-sm">The guided installer runs on Debian 12+ and Ubuntu 24.04+ with systemd. Have <code>curl</code>, <code>sudo</code> access, and an SMTP relay ready. The wizard checks dependencies and guides you through HTTPS, Git storage, and email sign-in.</p>
+      <a class="ui-button ui-brand-1" href="/docs/install">Installation guide</a>
+    </div>
+    <div class="flex-1 min-w-0 w-full p-sm rounded border border-light bg-white">
+      <pre class="border border-light mt-0 mb-sm whitespace-pre-wrap break-words" id="home-install-command" tabindex="0"><code>curl -fsSL https://codepilot.com/cpgit | sh</code></pre>
+      <button type="button" data-copy="home-install-command" class="text-sm">Copy install command</button>
+      <p id="copy-status" role="status" aria-live="polite" class="text-sm text-dark mt-xs mb-0"></p>
+    </div>
+  </div>
 </section>
