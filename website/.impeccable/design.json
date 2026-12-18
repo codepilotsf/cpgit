@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-15T19:36:15.159002+00:00",
+  "generatedAt": "2026-12-18T19:52:57+00:00",
   "title": "Design System: cpgit public website",
   "extensions": {
     "colorMeta": {
@@ -190,7 +190,7 @@
       "kind": "button",
       "refersTo": "button-primary",
       "description": "Public action control.",
-      "html": "<button class=\"ds-button-primary\">Install cpgit</button>",
+      "html": "<a class=\"ds-button-primary\" href=\"/docs/install\">Install cpgit</a>",
       "css": ".ds-button-primary{font-family:var(--font-body);font-size:var(--text-base);font-weight:600;line-height:1.3;display:inline-flex;align-items:center;justify-content:center;gap:var(--space-xs);min-height:3rem;padding:var(--space-xs) var(--space-md);border:1px solid var(--light);border-radius:var(--rounded);text-decoration:none;cursor:pointer;background:var(--brand-1);color:var(--white);border-color:var(--brand-1);}.ds-button-primary:hover:not(:disabled){filter:brightness(.95)}.ds-button-primary:focus-visible{outline:2px solid var(--brand-1);outline-offset:4px}.ds-button-primary:disabled{opacity:.55;cursor:not-allowed}"
     },
     {
@@ -214,23 +214,23 @@
       "kind": "custom",
       "refersTo": "command",
       "description": "Selectable commands; copy control is separate.",
-      "html": "<pre class=\"ds-command\"><code>mise exec -- cargo build --release --locked</code></pre>",
+      "html": "<pre class=\"ds-command\"><code>curl -fsSL https://codepilot.com/cpgit | sh</code></pre>",
       "css": ".ds-command{font-family:ui-monospace,monospace;font-size:.9em;line-height:1.6;padding:var(--space-sm);background:var(--lighter);color:var(--black);border-radius:var(--rounded);overflow-x:auto}.ds-command code{font:inherit}"
     },
     {
       "name": "Capability table",
       "kind": "custom",
       "refersTo": "capability-table",
-      "description": "Pale row headings with plain descriptive text.",
-      "html": "<table class=\"ds-table\"><tbody><tr><th scope=\"row\">Repositories</th><td>Create and import repositories.</td></tr><tr><th scope=\"row\">People and access</th><td>Manage personal SSH keys and repository access.</td></tr></tbody></table>",
-      "css": ".ds-table{width:100%;border-collapse:collapse;text-align:start;font-family:var(--font-body);font-size:var(--text-base);line-height:1.6;color:var(--black)}.ds-table th,.ds-table td{padding:var(--space-xs);border-bottom:1px solid var(--light)}.ds-table th{background:var(--lighter);font-weight:600}"
+      "description": "Linked feature names in pale row headings and a plain description for each feature.",
+      "html": "<table class=\"ds-table\"><tbody><tr><th scope=\"row\"><a href=\"/docs/browsing\">Browse code</a></th><td>Open a repository to read files, rendered READMEs, and commit diffs. Copy its SSH URL to clone or push.</td></tr><tr><th scope=\"row\"><a href=\"/docs/users-and-keys\">Manage access</a></th><td>Invite users by email and assign reader, writer, or repository admin roles. Users sign in with an email code and use personal SSH keys for Git.</td></tr></tbody></table>",
+      "css": ".ds-table{width:100%;border-collapse:collapse;text-align:start;font-family:var(--font-body);font-size:var(--text-base);line-height:1.6;color:var(--black)}.ds-table th,.ds-table td{padding:var(--space-xs);border-bottom:1px solid var(--light)}.ds-table th{background:var(--lighter);font-weight:600}.ds-table th{text-align:left;vertical-align:top}.ds-table a{color:var(--brand-1);text-decoration:underline}"
     },
     {
       "name": "Documentation navigation",
       "kind": "nav",
       "refersTo": "docs-navigation",
       "description": "Grouped sticky desktop navigation with active guide and chapters; native in-flow disclosure below 768px.",
-      "html": "<aside class=\"ds-docs-sidebar\"><nav class=\"ds-docs-nav\" aria-label=\"Documentation\"><p>Get started</p><ul><li><a href=\"/docs\">Getting started</a></li><li><a href=\"/docs/install\" aria-current=\"page\">Installation</a><ul class=\"ds-chapters\"><li><a href=\"#before-you-start\">Before you start</a></li><li><a href=\"#get-the-package\">Get the package</a></li></ul></li><li><a href=\"/docs/configuration\">Configuration and HTTPS</a></li></ul></nav></aside><details class=\"ds-docs-disclosure\"><summary>Documentation</summary><nav class=\"ds-docs-nav\" aria-label=\"Documentation\"><p>Get started</p><ul><li><a href=\"/docs\">Getting started</a></li><li><a href=\"/docs/install\" aria-current=\"page\">Installation</a><ul class=\"ds-chapters\"><li><a href=\"#before-you-start\">Before you start</a></li><li><a href=\"#get-the-package\">Get the package</a></li></ul></li><li><a href=\"/docs/configuration\">Configuration and HTTPS</a></li></ul></nav></details>",
+      "html": "<aside class=\"ds-docs-sidebar\"><nav class=\"ds-docs-nav\" aria-label=\"Documentation\"><p>Get started</p><ul><li><a href=\"/docs\">Getting started</a></li><li><a href=\"/docs/install\" aria-current=\"page\">Installation</a><ul class=\"ds-chapters\"><li><a href=\"/docs/install#install-heading\">Run the guided installer</a></li><li><a href=\"/docs/install#before-heading\">Before you start</a></li></ul></li><li><a href=\"/docs/configuration\">Configuration and HTTPS</a></li></ul></nav></aside><details class=\"ds-docs-disclosure\"><summary>Documentation</summary><nav class=\"ds-docs-nav\" aria-label=\"Documentation\"><p>Get started</p><ul><li><a href=\"/docs\">Getting started</a></li><li><a href=\"/docs/install\" aria-current=\"page\">Installation</a><ul class=\"ds-chapters\"><li><a href=\"/docs/install#install-heading\">Run the guided installer</a></li><li><a href=\"/docs/install#before-heading\">Before you start</a></li></ul></li><li><a href=\"/docs/configuration\">Configuration and HTTPS</a></li></ul></nav></details>",
       "css": ".ds-docs-sidebar,.ds-docs-disclosure{padding:var(--space-sm);border:1px solid var(--light);border-radius:var(--rounded);background:var(--lighter);font-family:var(--font-body);font-size:var(--text-base);line-height:1.6;color:var(--black)}.ds-docs-sidebar{width:15rem;position:sticky;top:6rem;max-height:calc(100dvh - 7rem);overflow-y:auto;scrollbar-color:var(--light) transparent}.ds-docs-disclosure{display:none}.ds-docs-disclosure summary{font-weight:600}.ds-docs-nav{font-size:var(--text-sm)}.ds-docs-nav p{font-weight:600;margin:var(--space-sm) 0 var(--space-xs);padding-inline:var(--space-xs)}.ds-docs-nav ul{list-style:none;margin:0;padding:0}.ds-docs-nav a{display:block;padding:var(--space-xs);border-radius:var(--rounded);text-decoration:none;color:var(--darker)}.ds-docs-nav a:hover{background:var(--light)}.ds-docs-nav a[aria-current=\"page\"]{background:var(--brand-1-light);color:var(--brand-2);font-weight:600}.ds-docs-nav .ds-chapters{padding-left:var(--space-sm)}.ds-chapters a{color:var(--dark);border-radius:0}.ds-docs-nav a:focus-visible,.ds-docs-disclosure summary:focus-visible{outline:2px solid var(--brand-1);outline-offset:4px}@media(max-width:767.98px){.ds-docs-sidebar{display:none}.ds-docs-disclosure{display:block}}"
     }
   ],
