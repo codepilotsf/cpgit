@@ -3,9 +3,9 @@ title: Pull requests
 description: Compare branches, request review and fast-forward a reviewed change through the CLI or API.
 layout: /docs.layout.html
 -->
-<p>cpgit supports pull requests through the checkout CLI and the authenticated management API. Use the browser console to <a href="/docs/browsing">browse code and commits</a>.</p>
+<p>Use <code>cpgit-pr</code> to compare branches, open a pull request, and comment from your checkout. Review decisions and merges go through the management API. You can <a href="/docs/browsing">browse code and commits</a> in the console.</p>
 <h2 class="pt-lg border-t border-light" id="compare-from-a-checkout">Compare from a checkout</h2>
-<p>Copy <a href="https://github.com/codepilotsf/cpgit/blob/main/scripts/cpgit-pr"><code>scripts/cpgit-pr</code></a> from the cpgit source repository to your <code>PATH</code>. It uses your enrolled SSH key and the checkout’s push remote. After pushing a branch, compare it with the repository’s default branch:</p>
+<p>Copy <a href="https://github.com/codepilotsf/cpgit/blob/main/scripts/cpgit-pr"><code>scripts/cpgit-pr</code></a> from the cpgit source repository to your <code>PATH</code>. It uses the SSH key you already registered and your checkout’s push remote. Use a remote on port 22 or 2222. After pushing your branch, compare it with the default branch:</p>
 <pre class="border border-light" id="compare-command" tabindex="0"><code>export CPGIT_HOST=git.example.com
 cpgit-pr compare
 cpgit-pr list --state open</code></pre>

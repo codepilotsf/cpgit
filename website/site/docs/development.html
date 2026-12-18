@@ -14,9 +14,9 @@ mise exec -- cargo audit
 bash scripts/package
 </code></pre>
 <button type="button" data-copy="command-1" class="text-sm">Copy code</button>
-<p>Build on Linux with a C compiler, native Git/OpenSSH, GnuPG and Python. Use the repository's pinned toolchain. A native package should match its target architecture and libc. The package command writes an archive under <code>.local/packages/</code> with installer, units, configuration, operator guides, MIT license and locked-dependency notices.</p>
+<p>Build on Linux with the repository’s pinned Rust toolchain, a C compiler, Git, OpenSSH, GnuPG, and Python. Build for the same architecture and a compatible libc as your target server. The archive in <code>.local/packages/</code> includes the installer, systemd units, example configuration, operator guides, and license notices.</p>
 <p>To build cpgit directly on your server, run the <a href="/docs/install">guided installer</a>.</p>
 <h2 class="pt-lg border-t border-light" id="checks-and-architecture">Checks and architecture</h2>
-<p><code>scripts/check</code> uses disposable fixtures for Rust checks, OpenSSH/native Git, backup recovery, browser/SMTP, installer guards and actual rootless namespace storage exhaustion. It does not test against an activated service.</p>
+<p><code>scripts/check</code> runs Rust checks and exercises Git over SSH, backup recovery, browser sign-in and SMTP, and installer preflight. It also tests what happens when a disposable rootless filesystem runs out of space. The suite uses test fixtures throughout.</p>
 <p>The backend uses Rust, SQLite, Git and OpenSSH. The console is Rust/Axum with plain HTML/CSS and minimal JavaScript. This public website uses <a href="https://itsykit.dev">ItsyKit</a>, with ordinary HTML and Prewind. No Node build step is needed for either interface.</p>
 <p>Start with the repository <a href="https://github.com/codepilotsf/cpgit#readme">README</a>, <a href="https://github.com/codepilotsf/cpgit/blob/main/docs/operations.md">operator runbook</a> and <a href="https://github.com/codepilotsf/cpgit/blob/main/docs/verification.md">verification record</a> for implementation boundaries and recorded evidence.</p>

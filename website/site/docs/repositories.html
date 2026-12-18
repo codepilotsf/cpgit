@@ -4,14 +4,14 @@ description: Create a repository, share its clone URL, and manage its lifecycle 
 layout: /docs.layout.html
 -->
 <h2 class="pt-lg border-t border-light" id="create-and-clone">Create and clone</h2>
-<p>A service admin can create a repository in the console. Set its display name, default branch, object format and allocation as appropriate. The service creates it through a durable operation; wait for <strong>completed</strong> before treating it as ready.</p>
-<p>Copy the SSH URL from the repository. On a default fresh installation it resembles:</p>
+<p>As a service admin, open <strong>New repository</strong>. Set the name, default branch, object format, and storage quota. Once the job shows <strong>completed</strong>, the repository is ready to use.</p>
+<p>Copy the SSH URL from the repository. With the default Git SSH port, it looks like this:</p>
 <pre class="border border-light" id="command-1" tabindex="0" aria-label="Code example 1"><code class="language-sh">git clone ssh://git@git.example.com:2222/example-project.git
 </code></pre>
 <button type="button" data-copy="command-1" class="text-sm">Copy code</button>
 <p>Your account needs a personal SSH key and the appropriate membership. For an empty repository, push your first branch with your usual Git client. The console does not edit files or create commits.</p>
 <h2 class="pt-lg border-t border-light" id="names-and-stable-identity">Names and stable identity</h2>
-<p>The display name is a label. A separate clone name determines the friendly SSH route. Changing only the display name preserves the URL. Changing the clone name retires the old named address; update clients to the new URL or use the immutable UUID route.</p>
+<p>The display name appears in the console. The clone name is the part of the SSH URL that identifies the repository. You can change the display name and keep the same URL. If you change the clone name, update your remotes or use the permanent UUID URL.</p>
 <p>Repository UUIDs and physical storage paths do not change. Names remain reserved while archived or deleted. A permanently purged repository's UUID and names stay reserved forever.</p>
 <h2 class="pt-lg border-t border-light" id="archive-delete-and-restore">Archive, delete and restore</h2>
 <ul>
@@ -25,4 +25,4 @@ layout: /docs.layout.html
 <p>Only a service admin can permanently purge. It requires the exact current display name, expected version and stable operation identity. The service drains sessions/jobs and durably removes the repository and its owned artifacts. Failure keeps its access fence for explicit operator recovery.</p>
 <p>Purge is irreversible. It is never automatic or a storage-pressure remedy. Backups taken before the purge may still contain the repository. Repository admins cannot perform this action.</p>
 <h2 class="pt-lg border-t border-light" id="operations-and-stale-edits">Operations and stale edits</h2>
-<p>Creation, lifecycle and exports return durable operation records. <strong>Pending</strong> and <strong>running</strong> are not completion; HTTP 202 means accepted. Check the final completed/failed result. A stale version is rejected rather than silently overwriting another edit. Inspect a failed operation before retrying; see <a href="/docs/status">Status</a>.</p>
+<p>Creating, exporting, or changing a repository’s state starts a job. An HTTP 202 response means cpgit accepted the job. Open <a href="/docs/status">Status</a> to see whether it completed or failed, and check the cause before retrying. If your edit is rejected because someone changed the repository, reload and review the new settings first.</p>

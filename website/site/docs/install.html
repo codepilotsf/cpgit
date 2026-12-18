@@ -8,16 +8,16 @@ layout: /docs.layout.html
   <p>On a Debian 12+ or Ubuntu 24.04+ server with systemd and <code>curl</code>, open a terminal as a user with <code>sudo</code> and run:</p>
   <pre class="border border-light" id="install-command" tabindex="0"><code>curl -fsSL https://codepilot.com/cpgit | sh</code></pre>
   <button type="button" data-copy="install-command">Copy install command</button>
-  <p>The installer asks before adding missing packages or Rust, builds the current source and opens the setup wizard. You can <a href="https://github.com/codepilotsf/cpgit/blob/main/scripts/bootstrap.sh">read the bootstrap script</a> before running it.</p>
+  <p>The script asks before installing missing packages or Rust. It then builds cpgit from source and opens the setup wizard. You can <a href="https://github.com/codepilotsf/cpgit/blob/main/scripts/bootstrap.sh">read the bootstrap script</a> before running it.</p>
 </section>
 <section aria-labelledby="before-heading">
   <h2 class="pt-lg border-t border-light" id="before-heading">Before you start</h2>
   <ul>
-    <li><strong>Browser access.</strong> When TCP ports 80 and 443 are free, cpgit can handle HTTPS through Let’s Encrypt. Point a DNS hostname at your server and make both ports reachable. If either port is occupied or you prefer to handle HTTPS yourself, choose a free local port. cpgit binds it on <code>127.0.0.1</code>. Set up HTTPS separately before signing in.</li>
+    <li><strong>Browser access.</strong> For automatic HTTPS with Let’s Encrypt, point a DNS hostname at your server and make TCP ports 80 and 443 reachable. Both ports must be free. If you’ll handle HTTPS yourself, choose an unused local port. cpgit listens on <code>127.0.0.1</code>, so set up HTTPS before signing in.</li>
     <li><strong>Git storage.</strong> Use an empty, mounted ext4 or XFS block filesystem, or let the installer allocate a fixed-size ext4 volume from free space on a single-disk server.</li>
     <li><strong>Email.</strong> Have your administrator email and SMTP relay details ready. Use required STARTTLS on port 587 or verified implicit TLS on port 465.</li>
   </ul>
-  <p>Start on a host without an existing cpgit installation. The wizard checks ports and storage, can test SMTP without sending email, and shows the full installation plan before applying it.</p>
+  <p>Start on a host without an existing cpgit installation. The wizard checks ports and storage and shows you the plan before making changes. You can also have it test the SMTP connection without sending email.</p>
 </section>
 <section aria-labelledby="signin-heading">
   <h2 class="pt-lg border-t border-light" id="signin-heading">Open the console</h2>

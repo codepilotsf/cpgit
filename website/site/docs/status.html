@@ -1,19 +1,19 @@
 <!-- itsy
 title: Status, storage and audit
-description: See what is ready, what is using capacity, and which operations need attention.
+description: Check Git availability, disk space, jobs, and audit events.
 layout: /docs.layout.html
 -->
 <h2 class="pt-lg border-t border-light" id="readiness-and-capacity">Readiness and capacity</h2>
-<p>Service admins open <strong>Status</strong> for readiness, free bytes and inodes, reservations, active Git sessions and outstanding work. Storage shows configured admission floors. Readiness can be false when writes are unsafe while read availability remains separately reported. Repository-specific barriers still apply.</p>
-<p>Configured quotas and reservations are admission controls, not proof of a hard disk boundary. Validate the actual dedicated volume or project quota on the target host. Inspect both bytes and inodes: either can prevent writes.</p>
+<p>Open <strong>Status</strong> as a service admin to check whether Git can read and write, how much space is free, and which sessions or jobs are active. The service may still allow reads when it has paused writes. Individual repositories can have their own restrictions.</p>
+<p><strong>Storage</strong> shows the configured free-space thresholds. Check both free bytes and inodes, since either can stop writes. Verify the dedicated volume or filesystem quota on the host to confirm the hard storage limit.</p>
 <h2 class="pt-lg border-t border-light" id="pending-running-and-failed-work">Pending, running and failed work</h2>
-<p>Service admins can open <strong>Status → View all jobs</strong>. Repository admins can open <strong>Settings → View repository jobs</strong> from their repository. Filter jobs by state and open a result for its phase, error, audit events or recovery instructions. Use the durable job record to confirm completion. Failed jobs require an explicit retry where supported.</p>
-<p>Resolve the underlying failure before explicit recovery. Do not remove unknown files or treat a process exit as proof that a push or export succeeded.</p>
+<p>Service admins can open <strong>View all jobs</strong> under <strong>Status</strong>. Repository admins can open <strong>View repository jobs</strong> from the repository’s <strong>Settings</strong>. Filter jobs by state and open a result to see what the job did, any error, and related audit events.</p>
+<p>Check the job record to confirm completion. If it failed, fix the cause before retrying or following the recovery instructions. Leave unrecognized files in place while you investigate.</p>
 <h2 class="pt-lg border-t border-light" id="low-storage">Low storage</h2>
 <p>Check the correct mounted volume, bytes, inodes, reservations, ownership and actual quota. Archive and recoverable deletion retain storage. They do not free capacity. Purge and Git pruning are not automatic remedies for low space.</p>
 <p>Increase verified capacity or resolve known operational artifacts using the reviewed runbook. Preserve failed operation evidence before taking action.</p>
 <h2 class="pt-lg border-t border-light" id="audit">Audit</h2>
-<p>Service admins can inspect global audit events. Repository admins can inspect their repository's filtered audit. Events document authorized intent and operation results; a failed job's detail page links to relevant audit. Actual ref records, rather than child exit status alone, establish push outcomes.</p>
+<p>Service admins can read the service-wide audit log. Repository admins can see events for their own repositories. A failed job links to the relevant events. To confirm a push, check the branch or tag refs recorded by cpgit.</p>
 <h2 class="pt-lg border-t border-light" id="external-checks">External checks</h2>
 <p>Use an existing host timer/cron and notification destination for health and backup alerts. The <a href="https://github.com/codepilotsf/cpgit/blob/main/docs/status-and-browsing.md#existing-external-healthbackup-checks">operator status guide</a> includes CLI examples. A successful command returning JSON with <code>ready=false</code> needs an explicit readiness check in the script.</p>
 <p>There is no built-in monitoring or backup scheduler. Status cannot invent a last-backup timestamp for copies managed externally.</p>

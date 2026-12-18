@@ -4,14 +4,14 @@ description: Native Git and OpenSSH, current permissions, and a separate public 
 layout: /docs.layout.html
 -->
 <h2 class="pt-lg border-t border-light" id="process-boundaries">Process boundaries</h2>
-<p>The policy daemon owns users, keys, permissions, audit and repository lifecycle. Native OpenSSH authenticates personal keys; a restricted dispatcher checks current policy before executing native Git. The fixed login entry point and trusted hooks cannot be replaced by Git workers.</p>
+<p>The daemon manages accounts, keys, permissions, audit events, and repository lifecycle. OpenSSH verifies each personal key. A restricted dispatcher checks current permissions before it runs Git. Git workers cannot replace the login command or trusted hooks.</p>
 <p>The optional Rust/Axum web service runs as a separate unprivileged OS identity. It holds no operator token, SMTP secret, policy database or repository filesystem access. Its private Unix connection accepts scoped browser sessions and checks the actual peer UID. Management remains private and authenticated; there is no public operator API.</p>
 <h2 class="pt-lg border-t border-light" id="browser-authentication">Browser authentication</h2>
 <p>Administrators create accounts. Users sign in through single-use email codes or private invitation links. The service stores codes and browser credentials as hashes. Sessions last up to 30 days and check current account and repository permissions on each request. Sign-out revokes the session.</p>
 <p>Successful reauthentication revokes the prior session. Production HTTPS sends HSTS, and full-instance recovery invalidates restored browser sessions and pending codes.</p>
 <h2 class="pt-lg border-t border-light" id="browser-request-protections">Browser request protections</h2>
-<p>Production cookies are host-only <code>__Host-</code> cookies with Secure, HttpOnly, SameSite=Lax and Path=/. Mutations require the exact configured Host and Origin plus CSRF protection. Forwarded headers cannot choose the application's origin or authority.</p>
-<p>Responses are not cached. A restrictive CSP excludes third-party assets, inline scripts/styles and framing. Templates escape policy values; read-only browsing sanitizes Markdown and never activates repository content. The console loads no remote fonts or scripts.</p>
+<p>Production uses host-only <code>__Host-</code> cookies with Secure, HttpOnly, SameSite=Lax, and Path=/. For writes, cpgit checks the configured Host and Origin and requires a CSRF token. Forwarded headers cannot change that origin.</p>
+<p>The console prevents caching and uses a content security policy that blocks third-party assets, inline scripts and styles, and framing. File browsing treats repository content as data and sanitizes the rendered Markdown.</p>
 <h2 class="pt-lg border-t border-light" id="repository-and-destructive-actions">Repository and destructive actions</h2>
 <p>Repository and service administration remain separate. Versioned edits reject stale forms; durable operations use stable idempotency. Permanent purge requires service-admin authority and exact-name confirmation, then drains work before deletion. UUID/name/route tombstones and revoked key fingerprints stay reserved.</p>
 <h2 class="pt-lg border-t border-light" id="operational-limits">Operational limits</h2>

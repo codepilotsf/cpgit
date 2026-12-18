@@ -1,45 +1,44 @@
 <!-- itsy
 title: Simple Git hosting. Built in Rust.
-description: A small, responsive Git service built in Rust. Host private repositories on your server and manage access in your browser. Free and MIT licensed.
+description: Host private Git repositories on your own Linux server. Browse code, manage access, and back up the service. Free and MIT licensed.
 -->
 <section class="container pt-md pb-lg">
   <div class="text-center">
     <h1 class="mt-0 font-bold">Simple Git hosting. Built in Rust.</h1>
-    <p class="mx-auto">A lean, responsive home for your private repositories.<br>Native Git and OpenSSH, with a simple browser console for the rest.</p>
+    <p class="mx-auto max-w-text">Host private repositories on your own Linux server. Clone and push with Git over SSH, and manage repositories and access in your browser.</p>
     <div class="flex flex-wrap items-center justify-center gap-md my-md">
       <a class="ui-button ui-brand-1" href="/docs/install">Install cpgit</a>
-      <span class="text-dark text-sm">Free and open source · MIT</span>
+      <a class="text-sm" href="/license.txt">MIT license</a>
     </div>
   </div>
   <figure class="m-0">
     <a href="/images/management-console.png?v=6d501cc" aria-label="Open the management console screenshot at full size">
       <img class="w-full h-auto border border-light rounded" src="/images/management-console.png?v=6d501cc" width="1440" height="900" alt="The cpgit console showing the repository list, access roles, storage and the selected repository’s SSH clone URL.">
     </a>
-    <figcaption class="text-center text-dark text-sm mt-xs">Management console · example data. Select the image for a closer look.</figcaption>
+    <figcaption class="text-center text-dark text-sm mt-xs">The repository list and details panel with example data.</figcaption>
   </figure>
 </section>
-<section class="container pb-lg" aria-labelledby="start-heading">
-  <h2 id="start-heading" class="mt-0">From server to first repository.</h2>
-  <ol class="flex flex-col md:flex-row gap-lg pl-md max-w-full">
-    <li class="flex-1 mt-0"><strong>Run the installer</strong><p>The guided command checks dependencies and builds the current service.</p></li>
-    <li class="flex-1 mt-0"><strong>Configure your server</strong><p>Choose a domain and Git storage, then connect SMTP for sign-in codes.</p></li>
-    <li class="flex-1 mt-0"><strong>Install and sign in</strong><p>Review the install plan, start the services and open your console.</p></li>
-  </ol>
-  <p><a href="/docs/install">Read the installation guide</a></p>
-  <p class="text-sm text-dark">Guided setup for Debian 12+ and Ubuntu 24.04+. Have <code>curl</code>, server access and an SMTP relay ready.</p>
-</section>
-<section id="features" class="container py-lg border-t border-light" aria-labelledby="features-heading">
-  <h2 id="features-heading" class="mt-0">The tools you need, close at hand.</h2>
-  <p>Get straight to repositories, people and access. The console follows the same permissions as the service.</p>
-  <table>
+<section id="features" class="container pb-lg" aria-labelledby="features-heading">
+  <h2 id="features-heading" class="mt-0">What you can do with cpgit</h2>
+  <table aria-labelledby="features-heading">
     <tbody>
-      <tr><th scope="row">Repositories</th><td>Create and import repositories. Copy a clone URL and use your usual Git tools.</td></tr>
-      <tr><th scope="row">People and access</th><td>Manage personal SSH keys and reader, writer or repository-admin access. Sign in with an emailed code.</td></tr>
-      <tr><th scope="row">Archive and restore</th><td>Archive to block writes. Soft delete retains data; restoring returns a repository to archived.</td></tr>
-      <tr><th scope="row">Import and export</th><td>Import from HTTPS Git hosts or transfer branches and tags with portable Git bundles.</td></tr>
-      <tr><th scope="row">Audit and storage</th><td>Inspect policy actions, operation progress, disk headroom and repository allocation.</td></tr>
+      <tr><th scope="row" class="text-left align-top"><a href="/docs/browsing">Browse code</a></th><td>Open a repository to read files, rendered READMEs, and commit diffs. Copy its SSH URL to clone or push.</td></tr>
+      <tr><th scope="row" class="text-left align-top"><a href="/docs/users-and-keys">Manage access</a></th><td>Invite users by email and assign reader, writer, or repository admin roles. Users sign in with an email code and use personal SSH keys for Git.</td></tr>
+      <tr><th scope="row" class="text-left align-top"><a href="/docs/pull-requests">Pull requests</a></th><td>Compare branches, open proposals, and comment from a Git checkout. Submit reviews and fast-forward merges through the management API.</td></tr>
+      <tr><th scope="row" class="text-left align-top"><a href="/docs/import-export">Import and export</a></th><td>Import a public or private repository over HTTPS, or move branches and tags with checksummed Git bundles.</td></tr>
+      <tr><th scope="row" class="text-left align-top"><a href="/docs/repositories#archive-delete-and-restore">Archive and restore</a></th><td>Archive a repository to make it read-only. Delete it to block access and retain its data for recovery.</td></tr>
+      <tr><th scope="row" class="text-left align-top"><a href="/docs/status">Status and storage</a></th><td>Check free space and repository quotas, follow jobs, and see who changed access in the audit log.</td></tr>
+      <tr><th scope="row" class="text-left align-top"><a href="/docs/backup-recovery">Back up the server</a></th><td>Create and verify an offline backup with the repositories, their access rules, and service data.</td></tr>
     </tbody>
   </table>
-  <p class="text-dark">Browse files and commits, back up the instance offline, and <a href="/docs/pull-requests">review pull requests through the CLI or API</a>.</p>
-  <a class="ui-button ui-brand-1 my-md" href="/docs/install">Set up your server</a>
+</section>
+<section class="container py-lg border-t border-light" aria-labelledby="start-heading">
+  <h2 id="start-heading" class="mt-0">Set up cpgit</h2>
+  <ol class="flex flex-col md:flex-row gap-lg pl-md max-w-full">
+    <li class="flex-1 mt-0"><strong>Run the installer</strong><p>It checks for missing dependencies, asks before adding them, and builds cpgit.</p></li>
+    <li class="flex-1 mt-0"><strong>Configure the service</strong><p>Choose your hostname, HTTPS setup, and Git storage. Enter the SMTP details for sign-in emails.</p></li>
+    <li class="flex-1 mt-0"><strong>Create a repository</strong><p>Review the install plan, sign in, and add your public SSH key. You can create a repository or import one.</p></li>
+  </ol>
+  <p class="text-sm text-dark">Guided setup is available for Debian 12+ and Ubuntu 24.04+. You’ll need <code>curl</code> and an SMTP relay.</p>
+  <a class="ui-button ui-brand-1" href="/docs/install">Install cpgit</a>
 </section>

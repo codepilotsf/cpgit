@@ -4,16 +4,15 @@ description: Grant access per repository, with service administration kept separ
 layout: /docs.layout.html
 -->
 <h2 class="pt-lg border-t border-light" id="repository-roles">Repository roles</h2>
-<p>A repository has three roles:</p>
 <ul>
-<li><strong>Reader:</strong> clone, fetch and browse permitted repositories and their metadata.</li>
-<li><strong>Writer:</strong> reader access plus Git pushes to active repositories.</li>
-<li><strong>Repository admin:</strong> writer access plus management of that repository's settings, memberships, lifecycle and exports.</li>
+<li><strong>Reader</strong> can clone, fetch, and browse the repository.</li>
+<li><strong>Writer</strong> has reader access and can push to an active repository.</li>
+<li><strong>Repository admin</strong> has writer access and can manage the repository’s settings, members, lifecycle, and exports.</li>
 </ul>
-<p>Without a grant, access is denied. An account must also be enabled and free of an applicable emergency deny. Archived repositories remain readable but reject writes; deleted repositories reject Git access even if a membership remains.</p>
+<p>Members need an enabled account and access to that repository. An emergency deny can block a grant. Archiving makes the repository read-only. Deleting it blocks Git access even if the membership stays in place.</p>
 <h2 class="pt-lg border-t border-light" id="manage-membership">Manage membership</h2>
-<p>Open a repository's membership controls as a current repository admin or service admin. Select existing enabled users and their roles, then save. Membership updates are versioned: a stale form is rejected so it cannot overwrite a newer policy change. Reload, review the current memberships and submit the intended change again.</p>
-<p>The service checks current permissions in the mutation transaction. Hiding a button is never the authorization boundary. Removing a membership blocks subsequent authorized requests; data already delivered cannot be recalled.</p>
+<p>As a repository or service admin, open the repository’s membership settings. Pick an enabled user and a role, then save. If someone changes the membership before you save, reload the page and review it before making your edit again.</p>
+<p>cpgit checks permissions when it applies each change. Removing a member blocks future access. The former member keeps any data they already downloaded.</p>
 <h2 class="pt-lg border-t border-light" id="service-administrators">Service administrators</h2>
 <p>Service admins manage the service, accounts, repository creation/import, storage policy and global audit. Only they may permanently purge a repository. A repository admin cannot promote themselves to service admin, manage other people's keys or use the private operator API.</p>
 <p>Regular users see permitted repositories and their own keys. Repository admins receive controls for their repositories; service admins receive global controls. The console and CP Hub act on the same underlying policy records when both are used.</p>

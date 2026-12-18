@@ -1,22 +1,14 @@
 <!-- itsy
 title: Backup and recovery
-description: An offline, complete-instance recovery path for operators.
+description: Back up the entire instance, keep an encrypted copy off-server, and test a restore.
 layout: /docs.layout.html
 -->
-<p>Use <code>gitsvc backup</code> from the current <a href="/docs/install">source installation</a> for offline full-instance backup and recovery.</p>
-<p><code>gitsvc backup create</code>, <code>verify</code> and <code>restore</code> are offline operator commands,
-not a scheduler or remote-storage service. A Git bundle exports one repository;
-soft-delete restore requires the original disk. Neither replaces this backup.</p>
+<p>Use <code>gitsvc backup</code> from the <a href="/docs/install">source installation</a> to back up the entire instance. The <code>create</code>, <code>verify</code>, and <code>restore</code> commands run offline. Plan a maintenance window and a place to keep an encrypted copy off-server.</p>
+<p>A Git bundle transfers a single repository. Restoring a soft-deleted repository uses the data on the original disk. An instance backup is what you need if that disk is lost.</p>
 <h2 class="pt-lg border-t border-light" id="contents-and-boundaries">Contents and boundaries</h2>
-<p>The archive contains the entire configured <code>data_root</code>: all repository bytes
-(including archived/deleted repositories), policy/users/keys/memberships, revoked
-fingerprint and route tombstones, audit, durable operations, retained uploads,
-staging and exports, volume marker, and any secrets already stored there.
-SQLite is captured with <code>VACUUM INTO</code>, which includes committed WAL transactions.
-The raw database/WAL/SHM and the live owner-lock file are excluded from the tree
-copy and replaced by the consistent database snapshot. No hooks execute.</p>
-<p>The service TOML and configured private SMTP file are included automatically.
-The operator must inventory <strong>every</strong> additional file needed on this host:</p>
+<p>The archive copies the configured <code>data_root</code>, including archived and deleted repositories, accounts, keys, memberships, audit records, and job history. It also includes revoked-key and retired-route records, retained uploads, staging files, exports, the volume marker, and any secrets in that directory.</p>
+<p>cpgit uses <code>VACUUM INTO</code> to take a consistent SQLite snapshot with committed WAL transactions. The snapshot takes the place of the raw database, WAL, and SHM files in the archive. cpgit skips the live owner lock and leaves Git hooks inactive.</p>
+<p>cpgit includes the service TOML and the configured private SMTP file automatically. List the other files you’ll need to bring the service up on a replacement host:</p>
 <ul>
 <li>Every private SSH host key used by either Git listener, including shared port
 22. Name individual key files with purpose <code>ssh-host-key</code>; include public key
@@ -38,12 +30,7 @@ Record numeric UIDs/GIDs and the actual hard volume/quota boundary separately.</
 ]}
 </code></pre>
 <button type="button" data-copy="command-1" class="text-sm">Copy code</button>
-<p>There is no automatic discovery of reverse-proxy dependencies or host SSH
-includes. Review <code>backup verify</code>'s manifest against the host inventory; omission
-of an external secret cannot be detected by a repository service. Include only
-necessary regular files/directories. Symlinks, hard-linked files, devices, sockets
-and non-UTF-8 filesystem names fail backup safely. Recreate the fixed binary/hook
-symlinks from the reviewed package; do not inventory executable symlinks.</p>
+<p>List reverse-proxy dependencies, SSH includes, and secrets outside the data directory yourself. Compare the manifest from <code>backup verify</code> with your host inventory to catch omissions. Include only necessary regular files and directories. The backup rejects symlinks, hard links, devices, sockets, and non-UTF-8 names. Recreate executable and hook symlinks from the reviewed package.</p>
 <p>Excluded unless explicitly inventoried: OS/packages/binaries, DNS/firewall state,
 remote storage credentials, other applications, logs outside data_root, external
 snapshots, and all changes after the backup. Keep the binary used to make the
@@ -74,10 +61,7 @@ gitsvc backup verify /secure/backups/instance-2026-11-15.cpgbackup \
   &gt; /secure/backups/instance-2026-11-15.manifest.json
 </code></pre>
 <button type="button" data-copy="command-2" class="text-sm">Copy code</button>
-<p>The ownership lock rejects a concurrent daemon/offline operator. The stop flag
-is the operator's assertion about external SSH workers and configuration
-writers; it cannot prove these processes stopped. Never supply it to bypass a
-maintenance window. Backup does not start or stop services itself.</p>
+<p>The ownership lock prevents a backup from running alongside the daemon or another offline command. Before passing <code>--workers-stopped</code>, confirm the SSH workers and any processes writing configuration have stopped. The command relies on you to stop and restart services.</p>
 </li>
 <li>
 <p>Creation uses private temporary files, fsync and no-overwrite publication. It
@@ -92,10 +76,7 @@ backups. Remove only proven task-owned temporaries after inspection.</p>
 checks below. Restart after a failed backup only once its cause is understood.</p>
 </li>
 </ol>
-<p>All commands return 0 only on success, 1 on validation/I/O/operational failure;
-CLI argument errors return 2. Preserve the exit status in external scheduling.
-A final archive is mode 0600; manifests reveal paths/identity metadata and must
-also remain private. Checksums detect corruption, not malicious replacement.</p>
+<p>If you schedule backups, keep the exit status. The command returns 0 on success, 1 on a validation, I/O, or operational error, and 2 for invalid arguments. cpgit writes the archive with mode 0600. Keep the manifest private too, since it lists paths and identities. Use checksums to detect corruption and protect the archive and manifest against tampering.</p>
 <h2 class="pt-lg border-t border-light" id="encryption-off-server-copy-and-retention">Encryption, off-server copy and retention</h2>
 <p>Use existing encryption and transfer tools. Example with an existing GPG recovery
 recipient (verify its fingerprint separately; keep its private key off-server):</p>

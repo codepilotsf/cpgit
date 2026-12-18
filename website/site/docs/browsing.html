@@ -4,14 +4,14 @@ description: Read code in the console while Git remains the source of truth.
 layout: /docs.layout.html
 -->
 <h2 class="pt-lg border-t border-light" id="open-a-repository">Open a repository</h2>
-<p>Select a repository name to open <strong>Code</strong>. Choose a branch, follow directories and breadcrumbs, and read files or a rendered README. The root shows the SSH clone URL. An empty repository explains how to make the first push.</p>
-<p>Open <strong>Commits</strong> for the selected branch’s history. Select a commit to see its metadata and per-file diffs. Use <strong>Raw</strong> or <strong>Copy contents</strong> for the source of a text file.</p>
-<p>Archived repositories can be browsed. Deleted, purged or fenced repositories cannot. Permissions are checked before and after every native Git query, including when membership changes during a query.</p>
+<p>Select a repository to open its <strong>Code</strong> tab. Pick a branch and open a file or directory. The top-level view shows the SSH clone URL, and an empty repository includes instructions for pushing your first branch.</p>
+<p>Open <strong>Commits</strong> to see the branch’s history. Select a commit for its author, message, and per-file diffs. In a text file preview, use <strong>Raw</strong> or <strong>Copy contents</strong> to get the source.</p>
+<p>You can browse active and archived repositories. Deletion, purge, or a temporary access block prevents browsing. cpgit checks your permissions before and after it reads from Git.</p>
 <h2 class="pt-lg border-t border-light" id="preview-limits">Preview limits</h2>
 <p>Directory and branch pages show up to <strong>100 entries</strong>. Text and README previews are limited to <strong>128 KiB</strong>. Commit pages show <strong>20 commits</strong>, up to 1,020 recent commits. Native queries share two concurrent slots, a five-second deadline and bounded output; a tree/branch query is limited to 2 MiB.</p>
 <p>Large or binary files display an explanation instead of loading their content. Oversized directories suggest cloning. Unicode paths are preserved and URL-encoded; non-UTF-8 names need SSH inspection. Symbolic links show their target as text, and submodules are labeled without being expanded.</p>
 <h2 class="pt-lg border-t border-light" id="readme-safety">README safety</h2>
 <p>CommonMark rendering passes through an HTML sanitizer. Safe relative links resolve within the same repository and branch. The rendered view excludes images and active content, and the server never fetches repository-linked remote assets.</p>
 <h2 class="pt-lg border-t border-light" id="use-a-clone-for-more">Use a clone for more</h2>
-<p>Branch navigation follows the current tip on each request, so pagination may shift during a concurrent push. The displayed commit identifies the response's snapshot. Use a clone for full history, diffs, very large trees, images or unsupported content.</p>
+<p>Each page shows the branch as of the displayed commit. A push between requests can shift the results as you page through them. Clone the repository for full history, larger diffs, very large directories, images, or unsupported files.</p>
 <p>Browsing uses native Git without an indexer. For code review, see <a href="/docs/pull-requests">pull requests through the CLI or API</a>.</p>

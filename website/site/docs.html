@@ -3,16 +3,16 @@ title: Getting started
 description: A small Rust Git service, managed from your browser.
 layout: /docs.layout.html
 -->
-<p>cpgit hosts private repositories with native Git and OpenSSH. The browser console handles people, SSH keys, permissions and repository management. It runs on your own server, without CP Hub, Node or a separate application database.</p>
+<p>cpgit hosts private repositories on your server. You use native Git and OpenSSH to clone and push, and the browser console to manage users, keys, and access. cpgit stores its data in SQLite and runs independently of CP Hub.</p>
 <h2 class="pt-lg border-t border-light" id="install-the-service">Install the service</h2>
-<p>Use the <a href="/docs/install">one-command installer</a> on Debian 12+ or Ubuntu 24.04+. It checks dependencies, builds cpgit and guides you through HTTPS, Git storage, email and Git SSH.</p>
+<p>Start with the <a href="/docs/install">guided installer</a> on Debian 12+ or Ubuntu 24.04+. It builds cpgit and asks how you want to set up HTTPS, storage, email, and Git SSH.</p>
 <h2 class="pt-lg border-t border-light" id="make-your-first-repository">Make your first repository</h2>
 <ol>
-<li>Open your configured HTTPS address and sign in with your administrator email and its emailed code.</li>
+<li>Open the console over HTTPS. Enter your administrator email address and the code cpgit sends you.</li>
 <li>Create a repository in the console. Pick its display name and default branch.</li>
 <li>Add your <strong>public</strong> SSH key under <a href="/docs/users-and-keys">My SSH keys</a>.</li>
 <li>Copy the repository's clone URL and use your usual Git tools to clone or push.</li>
-<li>Create accounts for your team and <a href="/docs/permissions">grant repository access</a>.</li>
+<li>If you share the repository, create user accounts and <a href="/docs/permissions">give each person access</a>.</li>
 </ol>
 <h2 class="pt-lg border-t border-light" id="find-the-right-guide">Find the right guide</h2>
 <p><a href="/docs/repositories">Repository management</a> explains clone URLs and lifecycle. See <a href="/docs/import-export">import and export</a> to move repositories, or <a href="/docs/pull-requests">pull requests</a> to review changes via the CLI or API. For operators, start with <a href="/docs/status">status and storage</a>, <a href="/docs/security">security</a> and <a href="/docs/backup-recovery">backup and recovery</a>.</p>
