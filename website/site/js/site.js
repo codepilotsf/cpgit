@@ -7,6 +7,26 @@ if (typeof lightbox?.showModal === 'function') {
   image.className = 'pointer-events-auto h-auto w-auto max-h-full max-w-full rounded';
   frame.append(image);
 
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const closeMs = parseFloat(getComputedStyle(lightbox).getPropertyValue('--modal-close-dur')) || 150;
+
+  function dismissLightbox(event) {
+    event.preventDefault();
+    if (lightbox.classList.contains('is-closing')) return;
+
+    lightbox.classList.remove('is-open');
+    if (reducedMotion.matches) {
+      lightbox.close();
+      return;
+    }
+
+    lightbox.classList.add('is-closing');
+    setTimeout(() => {
+      lightbox.close();
+      lightbox.classList.remove('is-closing');
+    }, closeMs);
+  }
+
   document.querySelectorAll('a[data-screenshot]').forEach(link => {
     link.setAttribute('aria-haspopup', 'dialog');
     link.addEventListener('click', event => {
@@ -15,11 +35,16 @@ if (typeof lightbox?.showModal === 'function') {
       image.alt = link.querySelector('img').alt;
       image.src = link.href;
       lightbox.showModal();
+      // Establish the visible dialog's starting style before transitioning.
+      void lightbox.offsetWidth;
+      lightbox.classList.add('is-open');
     });
   });
 
+  lightbox.addEventListener('submit', dismissLightbox);
+  lightbox.addEventListener('cancel', dismissLightbox);
   lightbox.addEventListener('click', event => {
-    if (event.target === lightbox) lightbox.close();
+    if (event.target === lightbox) dismissLightbox(event);
   });
 }
 

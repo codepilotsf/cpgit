@@ -7,6 +7,53 @@
 @import url("vendor/prewind-1.3.1.css");
 
 @layer styles {
+  /* Transitions.dev modal open and close. */
+  :root {
+    --modal-open-dur: 250ms;
+    --modal-close-dur: 150ms;
+    --modal-scale: 0.96;
+    --modal-scale-close: 0.96;
+    --modal-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .t-modal {
+    transform-origin: center;
+    transform: scale(var(--modal-scale));
+    opacity: 0;
+    pointer-events: none;
+    transition:
+      transform var(--modal-open-dur) var(--modal-ease),
+      opacity   var(--modal-open-dur) var(--modal-ease);
+    will-change: transform, opacity;
+  }
+  .t-modal.is-open {
+    transform: scale(1);
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .t-modal.is-closing {
+    transform: scale(var(--modal-scale-close));
+    opacity: 0;
+    pointer-events: none;
+    transition:
+      transform var(--modal-close-dur) var(--modal-ease),
+      opacity   var(--modal-close-dur) var(--modal-ease);
+  }
+
+  #screenshot-lightbox { background: transparent; }
+  #screenshot-lightbox::backdrop {
+    background: color-mix(in srgb, var(--black) 80%, transparent);
+    opacity: 0;
+    transition: opacity var(--modal-open-dur) var(--modal-ease);
+  }
+  #screenshot-lightbox.is-open::backdrop { opacity: 1; }
+  #screenshot-lightbox.is-closing::backdrop { transition-duration: var(--modal-close-dur); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .t-modal { transition: none !important; }
+    #screenshot-lightbox::backdrop { transition: none; }
+  }
+
   .itsy-logo { display:block; width:166px; height:auto; max-width:100%; }
   @media (max-width:640px) { .itsy-logo { width:141px; height:auto; } }
   /* Shared proportions for the small, single-purpose owner screens. */
