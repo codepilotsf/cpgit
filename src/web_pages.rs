@@ -174,7 +174,7 @@ fn document(title: &str, body: &str) -> String {
         ""
     };
     format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{} · cpgit</title><link rel=\"stylesheet\" href=\"/assets/style.css\">{scripts}<script src=\"/assets/ui.js\" defer></script></head><body>{body}</body></html>",
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{} · cpgit</title><link rel=\"icon\" type=\"image/svg+xml\" href=\"/assets/cpgit.svg\"><link rel=\"stylesheet\" href=\"/assets/style.css\">{scripts}<script src=\"/assets/ui.js\" defer></script></head><body>{body}</body></html>",
         e(title)
     )
 }

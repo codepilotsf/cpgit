@@ -1,4 +1,4 @@
-# cpgit
+# <img src="website/site/images/cpgit.svg" width="32" height="32" align="middle" alt=""> cpgit
 
 A small, self-hosted Rust Git server for private repositories. OpenSSH handles
 key authentication, native Git handles transfers, SQLite stores permissions and

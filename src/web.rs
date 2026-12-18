@@ -441,6 +441,13 @@ fn route(
             "forbidden"
         );
     }
+    if path == "/assets/cpgit.svg" && method != "POST" {
+        return Ok((
+            [("content-type", "image/svg+xml")],
+            include_str!("../website/site/images/cpgit.svg"),
+        )
+            .into_response());
+    }
     if path == "/assets/style.css" && method != "POST" {
         return Ok((
             [("content-type", "text/css; charset=utf-8")],

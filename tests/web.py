@@ -162,6 +162,9 @@ def fixture(root,preview=False):
         assert '<option value="active" selected>Active</option>' in html and 'All states' not in html
         assert '<option value="error"' not in html and '<option value="provisioning"' not in html
         assert 'z-action="@change repositoryFilters.apply"' in html
+        assert 'href="/assets/cpgit.svg"' in login and 'href="/assets/cpgit.svg"' in html
+        icon_head,icon=anonymous.request('GET','/assets/cpgit.svg')
+        assert icon_head['content-type']=='image/svg+xml' and b'<svg' in icon
         assert '/assets/zjax-3.1.2.js' in html
         assert '/assets/zjax-3.1.2.js' not in anonymous.page('/login')
         asset_head,asset=owner.request('GET','/assets/zjax-3.1.2.js');assert 'javascript' in asset_head['content-type'] and b'zjax' in asset
