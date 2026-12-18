@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('cpgit_installer', ROOT / 'scripts/install.py')
@@ -16,6 +17,55 @@ spec.loader.exec_module(installer)
 
 
 class InstallationGuards(unittest.TestCase):
+    def test_guided_web_mode_checks_both_standard_ports_first(self):
+        args = installer.build_parser().parse_args([])
+        for unavailable in (80, 443):
+            with self.subTest(port=unavailable), mock.patch.object(installer, 'check_port') as probe:
+                def check(port, **_):
+                    if port == unavailable:
+                        raise OSError('in use')
+
+                probe.side_effect = check
+                with mock.patch('builtins.print'), mock.patch.object(installer, '_prompt_yes_no') as ask:
+                    self.assertEqual(installer.prompt_web_mode(args), 'proxy')
+                    ask.assert_not_called()
+                self.assertEqual(
+                    probe.call_args_list,
+                    [mock.call(80, include_ipv6=True), mock.call(443, include_ipv6=True)],
+                )
+
+        for accept_primary, mode in ((True, 'automatic'), (False, 'proxy')):
+            with self.subTest(accept_primary=accept_primary), mock.patch('builtins.print'), mock.patch.object(
+                installer, 'check_port'
+            ), mock.patch.object(installer, '_prompt_yes_no', return_value=accept_primary):
+                self.assertEqual(installer.prompt_web_mode(args), mode)
+
+    def test_local_install_reports_listener_and_https_requirement(self):
+        args = installer.build_parser().parse_args([
+            '--mode', 'proxy', '--http-port', '8443', '--domain', 'git.example.test',
+            '--admin-email', 'admin@example.test', '--data-root', '/srv/cpgit',
+        ])
+        summary = installer.format_post_install(args)
+        self.assertIn('Local listener: http://127.0.0.1:8443', summary)
+        self.assertIn('Once HTTPS is configured, open https://git.example.test', summary)
+        self.assertNotIn('Caddyfile', summary)
+
+    def test_guided_port_rejects_a_live_listener_and_suggests_free_port(self):
+        with socket.socket() as occupied:
+            occupied.bind(('127.0.0.1', 0))
+            occupied.listen()
+            port = occupied.getsockname()[1]
+
+            def choose(_, default, validator):
+                with self.assertRaisesRegex(RuntimeError, f'Port {port} .*unavailable'):
+                    validator(str(port))
+                self.assertNotEqual(int(default), port)
+                return validator(default)
+
+            with mock.patch.object(installer, '_prompt', side_effect=choose):
+                chosen = installer.prompt_port('Proxy port', port, '127.0.0.1', 1024, set())
+                self.assertGreaterEqual(chosen, 1024)
+
     def test_existing_file_and_symlink_are_preserved(self):
         with tempfile.TemporaryDirectory(prefix='cpgit-install-') as directory:
             root = Path(directory)
@@ -64,6 +114,9 @@ class InstallationGuards(unittest.TestCase):
             with self.assertRaises(RuntimeError, msg=bad):
                 installer.parse_size(bad)
         self.assertEqual(installer.normalize_domain(' Git.Example.COM. '), 'git.example.com')
+        self.assertEqual(installer.normalize_web_host('192.0.2.10', 'proxy'), '192.0.2.10')
+        with self.assertRaisesRegex(RuntimeError, 'Automatic HTTPS requires a DNS hostname'):
+            installer.normalize_web_host('192.0.2.10', 'automatic')
         for bad in ('localhost', '-bad.example.com', 'bad..example.com', 'has space.com', ''):
             with self.assertRaises(RuntimeError, msg=bad):
                 installer.normalize_domain(bad)

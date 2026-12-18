@@ -60,6 +60,23 @@ The interface uses email one-time codes and administrator-created accounts. Ther
 are no passwords, public signup or password reset flows. Configure an existing
 SMTP relay; this package does not create an email-provider account.
 
+## Guided installation
+
+On a Linux systemd host with `curl` installed, run:
+
+```sh
+curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/codepilotsf/cpgit/main/scripts/bootstrap.sh | sh
+```
+
+The bootstrap offers to install missing OS packages on Debian and Ubuntu.
+Use Debian 12+, Ubuntu 24.04+, or install the equivalent dependencies yourself
+on another systemd distribution (including Python 3.11+). With permission,
+the bootstrap installs the pinned Rust toolchain for the current user. It
+builds from GitHub `main` in a temporary directory and runs the installer
+below with `sudo`. Build as an ordinary user with `sudo` when available.
+Review [the bootstrap source](../scripts/bootstrap.sh) before running it, or
+use the archive route to build and inspect a specific revision.
+
 ## Fresh installation package
 
 Build a local archive with `bash scripts/package` (works with `rustup`/`cargo`
@@ -97,10 +114,13 @@ installer:
 sudo python3 install.py
 ```
 
-Interactive mode prompts for domain, administrator email, HTTPS mode, Git SSH
-port, storage (existing mount or fixed-size loopback image), and SMTP relay
-settings, offers a live SMTP TLS/login check (without sending email), runs all
-preflight checks together, and asks for explicit confirmation before applying.
+Interactive mode checks TCP ports 80 and 443 before offering automatic HTTPS.
+For a local listener it checks your chosen loopback port and suggests an
+available port if the default is occupied. In this mode the operator provides
+HTTPS before using browser sign-in. The installer prompts for your web hostname,
+administrator email, Git SSH port, storage, and SMTP relay settings. It offers
+a live SMTP TLS/login check without sending email and requires confirmation
+after showing the full service installation plan.
 
 For non-interactive installation, create a private SMTP TOML file using
 `config/mail.example.toml`, mode `0600` (replacing all placeholder values).

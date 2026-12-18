@@ -64,21 +64,43 @@ directory on `127.0.0.1` and cleans up when you press `Ctrl+C`.
 
 ---
 
-## Install on a fresh Linux server
+## Install on a Linux server
 
-The fresh-host installer configures five isolated OS accounts, systemd
-sandboxing, dedicated Git SSH, HTTPS web management, and HTTPS URL imports. It
-refuses existing installations and service accounts.
+On a Debian 12+ or Ubuntu 24.04+ server with `curl` installed, open a terminal
+as a user with `sudo` and run the command below.
 
-### Prerequisites
+```sh
+curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/codepilotsf/cpgit/main/scripts/bootstrap.sh | sh
+```
+
+The [bootstrap script](scripts/bootstrap.sh) checks for Git, OpenSSH, Python,
+build tools, and the pinned Rust toolchain. It asks before installing any
+missing packages or Rust, builds the current source, and launches guided setup.
+You can also build an archive separately using the instructions below.
+
+- **Let cpgit handle HTTPS:** If TCP ports 80 and 443 are free, the installer
+  offers to serve cpgit at `https://git.example.com` with built-in Let's Encrypt
+  HTTPS. Point your hostname at the server and make both ports reachable.
+- **Use a custom local port:** Choose a free port, such as `8080`. The installer
+  starts cpgit on `127.0.0.1`. Set up HTTPS separately to enable browser sign-in.
+
+Have your SMTP relay details ready for email sign-in. The wizard also sets up
+dedicated Git storage and a separate Git SSH port (default `2222`). It shows
+the service installation plan before applying and refuses existing cpgit
+installations.
+
+### Build and install from an archive
+
+An archive lets you build on one machine and install on another, or keep a
+copy of the exact version you installed. The destination needs:
 
 - A fresh Linux server with `systemd`, `git`, `openssh-server`, `e2fsprogs`
   (needed only for single-disk loopback volumes), and Python 3.11+:
   ```sh
   sudo apt update && sudo apt install -y git openssh-server e2fsprogs
   ```
-- A DNS hostname pointing to the server (ports 80 and 443 open for automatic
-  Let's Encrypt HTTPS, or an existing HTTPS reverse proxy such as Nginx/Caddy).
+- A DNS hostname pointing to the server and ports 80 and 443 reachable for
+  automatic Let's Encrypt HTTPS. With a custom local port, you provide HTTPS.
 - An SMTP relay for emailed sign-in codes (required STARTTLS on port 587 or
   verified implicit TLS on port 465).
 - Dedicated Git storage so repository writes cannot fill `/`:
@@ -93,7 +115,7 @@ refuses existing installations and service accounts.
 > browsing, URL imports, and pull requests. Build the archive below on a Linux
 > machine matching your server's CPU architecture and compatible libc.
 
-### 1. Build and unpack the installation archive
+#### 1. Build and unpack the installation archive
 
 On a Linux build machine (works with `rustup` or `mise`; SQLite 3.54.1 is
 bundled):
@@ -113,18 +135,11 @@ tar -xzf cpgit-*.tar.gz -C cpgit
 cd cpgit
 ```
 
-### 2. Run the guided installer (recommended)
+#### 2. Run the guided installer
 
 ```sh
 sudo python3 install.py
 ```
-
-The interactive wizard walks you through your domain, admin email, HTTPS mode,
-Git SSH port (default `2222`, leaving host SSH on port 22 untouched), dedicated
-storage (detecting an existing mount or creating a fixed-size ext4 loopback
-volume), and SMTP settings (including an optional live TLS/login check without
-sending email). It runs all preflight checks and prints the full installation
-plan before asking to apply.
 
 ### Or install non-interactively
 
@@ -163,11 +178,9 @@ sudo python3 install.py --apply --acme-production \
   --mail-config /root/cpgit-mail.toml
 ```
 
-**Already using an HTTPS reverse proxy?** Add `--mode proxy --http-port 8080`
-and omit `--acme-production`. Forward your HTTPS proxy to
-`http://127.0.0.1:8080` and preserve the original `Host` header. See
-[docs/web.md](docs/web.md) for all installer options, manual upgrades, and
-target acceptance checks.
+For a **custom local port**, add `--mode proxy --http-port 8080` and omit
+`--acme-production`. See [docs/web.md](docs/web.md) for all installer options,
+manual upgrades, and target acceptance checks.
 
 ---
 

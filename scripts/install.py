@@ -6,8 +6,10 @@ non-interactively with --plan (default, read-only) and --apply (root).
 Refuses existing installations and service accounts.
 """
 import argparse
+import errno
 import getpass
 import grp
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -83,6 +85,19 @@ def find_cmd(name):
         if extra not in parts:
             parts.append(extra)
     return shutil.which(name, path=os.pathsep.join(parts))
+
+
+def check_port(port, host='0.0.0.0', *, include_ipv6=False):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind((host, port))
+        if include_ipv6 and socket.has_ipv6:
+            try:
+                with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as ipv6:
+                    ipv6.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+                    ipv6.bind(('::', port))
+            except OSError as exc:
+                if exc.errno not in (errno.EAFNOSUPPORT, errno.EPROTONOSUPPORT, errno.EADDRNOTAVAIL):
+                    raise
 
 
 def resolve_git_path():
@@ -166,6 +181,16 @@ def normalize_domain(value):
     )
     require(valid, f'Invalid DNS hostname "{value}". Use a domain such as git.example.com.')
     return domain
+
+
+def normalize_web_host(value, mode):
+    host = normalize_domain(value)
+    try:
+        ipaddress.IPv4Address(host)
+    except ipaddress.AddressValueError:
+        return host
+    require(mode != 'automatic', 'Automatic HTTPS requires a DNS hostname such as git.example.com.')
+    return host
 
 
 def valid_email(value):
@@ -520,7 +545,7 @@ def preflight(args, mail_data=None, smtp_verified=False):
             'Run "cargo build --release --locked" (or "bash scripts/package") or pass --binary PATH.'
         )
 
-    domain = check(lambda: normalize_domain(args.domain or ''))
+    domain = check(lambda: normalize_web_host(args.domain or '', args.mode))
     if domain:
         args.domain = domain
 
@@ -668,38 +693,27 @@ def preflight(args, mail_data=None, smtp_verified=False):
     if args.mode == 'automatic':
         ports.extend([(80, '0.0.0.0', 'HTTP redirect'), (443, '0.0.0.0', 'HTTPS / ACME')])
     else:
-        ports.append((args.http_port, '127.0.0.1', 'Loopback web proxy upstream'))
+        ports.append((args.http_port, '127.0.0.1', 'Local web listener'))
 
-    listeners = []
     privileged_skipped = []
-    try:
-        for port, host, label in ports:
-            if not (1 <= port <= 65535):
-                continue
-            listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            try:
-                listener.bind((host, port))
-                listeners.append(listener)
-            except PermissionError:
-                listener.close()
-                if not args.apply and os.geteuid() != 0 and port < 1024:
-                    privileged_skipped.append(str(port))
-                else:
-                    errors.append(
-                        f'Permission denied binding port {port} ({label}); run with sudo.'
-                    )
-            except OSError as exc:
-                listener.close()
-                if port in (80, 443):
-                    hint = ' Stop the conflicting service or use --mode proxy --http-port 8080.'
-                elif port == args.ssh_port:
-                    hint = ' Choose another port with --ssh-port.'
-                else:
-                    hint = ' Choose another loopback port with --http-port.'
-                errors.append(f'Port {port} ({label}) on {host} is unavailable: {exc.strerror or exc}.{hint}')
-    finally:
-        for listener in listeners:
-            listener.close()
+    for port, host, label in ports:
+        if not (1 <= port <= 65535):
+            continue
+        try:
+            check_port(port, host, include_ipv6=label in ('HTTP redirect', 'HTTPS / ACME'))
+        except PermissionError:
+            if not args.apply and os.geteuid() != 0 and port < 1024:
+                privileged_skipped.append(str(port))
+            else:
+                errors.append(f'Permission denied binding port {port} ({label}); run with sudo.')
+        except OSError as exc:
+            if port in (80, 443):
+                hint = ' Use --mode proxy --http-port PORT to coexist with this listener.'
+            elif port == args.ssh_port:
+                hint = ' Choose another port with --ssh-port.'
+            else:
+                hint = ' Choose another loopback port with --http-port.'
+            errors.append(f'Port {port} ({label}) on {host} is unavailable: {exc.strerror or exc}.{hint}')
 
     if privileged_skipped:
         warnings.append(
@@ -763,7 +777,7 @@ def format_plan_summary(args, plan):
         )
         lines.append(f'  HTTPS mode:     automatic (ports 80/443, {ca_label})')
     else:
-        lines.append(f'  HTTPS mode:     reverse proxy (binds 127.0.0.1:{args.http_port}, public origin {origin})')
+        lines.append(f'  Web listener:   http://127.0.0.1:{args.http_port} (browser sign-in requires HTTPS at {origin})')
     lines.append(f'  Git SSH port:   {args.ssh_port} (host administrative SSH is untouched)')
     if plan['volume_size']:
         lines.append(
@@ -797,13 +811,23 @@ def format_post_install(args):
     lines = [
         '',
         'cpgit is installed and running.',
-        f'  Web console:    {origin}',
+    ]
+    if args.mode == 'proxy':
+        lines.extend([
+            f'  Local listener: http://127.0.0.1:{args.http_port}',
+            f'  Browser URL:    {origin} (requires operator-configured HTTPS)',
+        ])
+        sign_in = f'Once HTTPS is configured, open {origin} and sign in with {args.admin_email}.'
+    else:
+        lines.append(f'  Web console:    {origin}')
+        sign_in = f'Open {origin} and sign in with {args.admin_email}.'
+    lines.extend([
         f'  Admin email:    {args.admin_email}',
         f'  Git SSH URL:    {ssh_url_example(args.domain, args.ssh_port)}',
         f'  Recovery token: {token_path} (owned by gitctl, mode 0600)',
         '',
         'Next steps:',
-        f'  1. Open {origin} and sign in with {args.admin_email}.',
+        f'  1. {sign_in}',
         '     If the 8-digit code does not arrive, inspect: sudo journalctl -u gitsvc -n 30',
         '  2. Open "SSH keys" in the console and add your personal public key (Ed25519 or RSA >= 3072-bit).',
         '  3. Click "New repository" to create an empty repository or import one from an HTTPS URL.',
@@ -811,15 +835,8 @@ def format_post_install(args):
         '',
         'Check service health from the server:',
         f'  sudo runuser -u gitctl -- gitsvc status --token-file {token_path}',
-    ]
-    if args.mode == 'proxy':
-        lines.extend([
-            '',
-            'Reverse proxy note:',
-            f'  Terminate HTTPS for {args.domain}, forward to http://127.0.0.1:{args.http_port},',
-            '  and preserve the original Host header.',
-        ])
-    elif not args.acme_production:
+    ])
+    if args.mode == 'automatic' and not args.acme_production:
         lines.extend([
             '',
             'TLS certificate note (ACME staging active):',
@@ -1108,6 +1125,51 @@ def _prompt_yes_no(label, default=False):
         print('  -> Please answer y or n.')
 
 
+def prompt_port(label, preferred, host, minimum, excluded):
+    def validate(value):
+        require(re.fullmatch(r'[0-9]{1,5}', value) is not None, f'Enter a port from {minimum} to 65535.')
+        port = int(value)
+        require(minimum <= port <= 65535, f'Enter a port from {minimum} to 65535.')
+        require(port not in excluded, f'Port {port} is reserved by this installation.')
+        try:
+            check_port(port, host)
+        except OSError as exc:
+            raise RuntimeError(f'Port {port} on {host} is unavailable: {exc.strerror or exc}.') from exc
+        return port
+
+    default = None
+    for candidate in range(max(minimum, preferred), min(preferred + 10, 65536)):
+        try:
+            validate(str(candidate))
+        except RuntimeError:
+            continue
+        default = str(candidate)
+        break
+    return _prompt(label, default=default, validator=validate)
+
+
+def prompt_web_mode(args):
+    print('\nHow should people open cpgit in their browser?')
+    unavailable = []
+    for port in (80, 443):
+        try:
+            check_port(port, include_ipv6=True)
+        except OSError:
+            unavailable.append(port)
+    if unavailable:
+        status = ' and '.join(str(port) for port in unavailable)
+        print(f'  Standard HTTPS setup requires both ports. Unavailable: {status}.')
+    else:
+        print('  TCP ports 80 and 443 are available on this server.')
+        if _prompt_yes_no(
+            'Make cpgit this server’s main HTTPS site with Let’s Encrypt (ports 80 and 443)?',
+            default=args.mode == 'automatic',
+        ):
+            return 'automatic'
+    print('  cpgit will listen on a local port. Browser sign-in becomes available after you set up HTTPS.')
+    return 'proxy'
+
+
 def _prompt_mail():
     print('\nSMTP relay (required for emailed 8-digit sign-in codes):')
     if _prompt_yes_no('Do you already have a mode-0600 mail.toml file on this host?', default=False):
@@ -1177,12 +1239,15 @@ def _prompt_mail():
 
 def interactive_flow(args):
     print('cpgit fresh-server installer (interactive mode)')
-    print('Press Ctrl+C at any time to exit without making changes.\n')
+    print('You can cancel before applying the cpgit installation.\n')
 
+    args.mode = prompt_web_mode(args)
     args.domain = _prompt(
-        'Public domain for cpgit (e.g. git.example.com)',
+        'Hostname people will use for cpgit (e.g. git.example.com)'
+        if args.mode == 'automatic'
+        else 'Hostname or IPv4 address people will use after you set up HTTPS',
         default=args.domain,
-        validator=normalize_domain,
+        validator=lambda value: normalize_web_host(value, args.mode),
     )
     args.admin_email = _prompt(
         'Administrator email (receives sign-in codes)',
@@ -1190,33 +1255,21 @@ def interactive_flow(args):
         validator=lambda v: v.strip() if valid_email(v) else (_ for _ in ()).throw(RuntimeError('Enter a valid email address.')),
     )
 
-    print('\nHTTPS mode:')
-    print('  1. Automatic HTTPS (built-in Let\'s Encrypt on ports 80 and 443)')
-    print('  2. Behind an existing HTTPS reverse proxy (binds 127.0.0.1)')
-    mode_choice = _prompt(
-        'Choose 1 or 2',
-        default='2' if args.mode == 'proxy' else '1',
-        validator=lambda v: v if v in ('1', '2') else (_ for _ in ()).throw(RuntimeError('Enter 1 or 2.')),
-    )
-    if mode_choice == '1':
-        args.mode = 'automatic'
+    if args.mode == 'automatic':
+        print(f'  Point {args.domain} at this server and make ports 80 and 443 reachable.')
         args.acme_production = _prompt_yes_no(
             'Request trusted production Let\'s Encrypt certificates? (Accepts Let\'s Encrypt terms; answer "n" for staging)',
             default=True,
         )
     else:
-        args.mode = 'proxy'
         args.acme_production = False
-        args.http_port = _prompt(
-            'Loopback HTTP port for reverse proxy',
-            default=str(args.http_port),
-            validator=lambda v: int(v) if v.isdigit() and 1024 <= int(v) <= 65535 else (_ for _ in ()).throw(RuntimeError('Enter a port from 1024 to 65535.')),
+        args.http_port = prompt_port(
+            'Local port for the cpgit web listener', args.http_port, '127.0.0.1', 1024, {args.ssh_port},
         )
 
-    args.ssh_port = _prompt(
+    args.ssh_port = prompt_port(
         'Git SSH port (host admin SSH on port 22 stays untouched)',
-        default=str(args.ssh_port),
-        validator=lambda v: int(v) if v.isdigit() and 1 <= int(v) <= 65535 and int(v) not in (80, 443, args.http_port) else (_ for _ in ()).throw(RuntimeError('Enter a valid unused SSH port.')),
+        args.ssh_port, '0.0.0.0', 1, {80, 443, args.http_port},
     )
 
     print('\nGit data storage:')
@@ -1274,7 +1327,7 @@ def interactive_flow(args):
         return 0
 
     args.apply = True
-    install(args, plan)
+    install(args, preflight(args, mail_data=mail_data, smtp_verified=smtp_verified))
     return 0
 
 
@@ -1395,8 +1448,8 @@ def main(argv=None):
             if args.mode == 'automatic' and not args.acme_production:
                 apply_hint += ' --acme-production'
             print(f'{apply_hint} (as root) to install files, OS identities, and systemd units.')
-    except KeyboardInterrupt:
-        print('\ncpgit installer: cancelled. No changes were made.', file=sys.stderr)
+    except (EOFError, KeyboardInterrupt):
+        print('\ncpgit installer: cancelled.', file=sys.stderr)
         return 130
     except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired) as error:
         print('cpgit installer: ' + str(error), file=sys.stderr)
